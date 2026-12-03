@@ -22,7 +22,7 @@ export class Invert extends CommonTexture implements DataflowNode {
     }
 
     data(inputs: any) {
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
 

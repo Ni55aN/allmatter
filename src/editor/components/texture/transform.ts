@@ -42,7 +42,7 @@ export class Transform extends CommonTexture implements DataflowNode {
         const yControl = (this.inputs['y']?.control as ClassicPreset.InputControl<'number'>).value
         const repeatControl = (this.inputs['repeat']?.control as ClassicPreset.InputControl<'number'>).value
 
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
         const x = inputs['x'] && typeof inputs['x'][0] === 'number'

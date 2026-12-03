@@ -31,7 +31,7 @@ export class Blur extends CommonTexture implements DataflowNode {
 
     async data(inputs: any) {
         const controlRadius = (this.inputs['radius']?.control as ClassicPreset.InputControl<'number'>).value
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
         const radius = inputs['radius'] && typeof inputs['radius'][0] === 'number'

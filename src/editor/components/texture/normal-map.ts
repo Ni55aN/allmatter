@@ -31,7 +31,7 @@ export class NormalMap extends CommonTexture implements DataflowNode {
 
     async data(inputs: any) {
         const scaleControl = (this.inputs['scale']?.control as ClassicPreset.InputControl<'number'>).value
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
         const scale = inputs['scale'] && typeof inputs['scale'][0] === 'number'

@@ -1,17 +1,18 @@
 import { ClassicPreset } from 'rete';
+import { GpuTexture } from '../../../gpu/texture-gateway';
 import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
 import { DiContainer } from '../../index';
 
 type Inputs = {
-    diffuse?: WebGLTexture[]
-    normal?: WebGLTexture[]
-    rough?: WebGLTexture[]
-    metal?: WebGLTexture[]
-    emis?: WebGLTexture[]
-    disp?: WebGLTexture[]
-    alpha?: WebGLTexture[]
+    diffuse?: GpuTexture[]
+    normal?: GpuTexture[]
+    rough?: GpuTexture[]
+    metal?: GpuTexture[]
+    emis?: GpuTexture[]
+    disp?: GpuTexture[]
+    alpha?: GpuTexture[]
 }
 
 export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
@@ -42,38 +43,43 @@ export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
         this.addInput('alpha', inp7);
     }
 
-    data(inputs: Inputs) {
-        const diffuse = inputs['diffuse'] && inputs['diffuse'][0] instanceof WebGLTexture
+    async data(inputs: Inputs) {
+        const diffuse = inputs['diffuse'] && Utils.isTexture(inputs['diffuse'][0])
             ? inputs['diffuse'][0]
             : Utils.createMockTexture('');
-        const normal = inputs['normal'] && inputs['normal'][0] instanceof WebGLTexture
+        const normal = inputs['normal'] && Utils.isTexture(inputs['normal'][0])
             ? inputs['normal'][0]
             : Utils.createMockTexture('normal');
-        const roughness = inputs['rough'] && inputs['rough'][0] instanceof WebGLTexture
+        const roughness = inputs['rough'] && Utils.isTexture(inputs['rough'][0])
             ? inputs['rough'][0]
             : Utils.createMockTexture('');
-        const metalness = inputs['metal'] && inputs['metal'][0] instanceof WebGLTexture
+        const metalness = inputs['metal'] && Utils.isTexture(inputs['metal'][0])
             ? inputs['metal'][0]
             : Utils.createMockTexture('');
-        const emissive = inputs['emis'] && inputs['emis'][0] instanceof WebGLTexture
+        const emissive = inputs['emis'] && Utils.isTexture(inputs['emis'][0])
             ? inputs['emis'][0]
             : Utils.createMockTexture('');
-        const displacement = inputs['disp'] && inputs['disp'][0] instanceof WebGLTexture
+        const displacement = inputs['disp'] && Utils.isTexture(inputs['disp'][0])
             ? inputs['disp'][0]
             : Utils.createMockTexture('');
-        const alpha = inputs['alpha'] && inputs['alpha'][0] instanceof WebGLTexture
+        const alpha = inputs['alpha'] && Utils.isTexture(inputs['alpha'][0])
             ? inputs['alpha'][0]
             : Utils.createMockTexture('white');
 
-        this.di.updateMaterial({
-            diffuse: Utils.textureToCanvas(diffuse),
-            normal: Utils.textureToCanvas(normal),
-            roughness: Utils.textureToCanvas(roughness),
-            metalness: Utils.textureToCanvas(metalness),
-            emissive: Utils.textureToCanvas(emissive),
-            displacement: Utils.textureToCanvas(displacement),
-            alpha: Utils.textureToCanvas(alpha)
-        });
+        try {
+            this.di.updateMaterial({
+                diffuse: await Utils.textureToCanvasElement(diffuse),
+                normal: await Utils.textureToCanvasElement(normal),
+                roughness: await Utils.textureToCanvasElement(roughness),
+                metalness: await Utils.textureToCanvasElement(metalness),
+                emissive: await Utils.textureToCanvasElement(emissive),
+                displacement: await Utils.textureToCanvasElement(displacement),
+                alpha: await Utils.textureToCanvasElement(alpha)
+            });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            this.di.log(`Output material readback failed: ${message}`, 'error');
+        }
 
         return {}
     }

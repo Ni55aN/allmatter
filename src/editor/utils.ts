@@ -1,53 +1,34 @@
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import * as Texturity from 'texturity.js';
 import { ClassicPreset } from "rete";
 import { BaseSchemes, NodeEditor, NodeId } from "rete";
+import {
+  GpuTexture,
+  resolveTextureReadback,
+  textureGateway
+} from '../gpu/texture-gateway';
 import { legacyStore } from '../store'
 import { Schemes } from '.';
 import { Socket } from './sockets';
 
-function getColor(type: string) {
-    switch (type) {
-        case 'normal':
-            return [128, 255, 128, 255];
-
-        case 'white':
-            return [255, 255, 255, 255];
-
-        default:
-            return [0, 0, 0, 255];
-    }
-}
-
 export default {
-    createEmptyTexture(type: string) {
-        const gl = Texturity.getGL();
-        const data = new Uint8Array(getColor(type));
-        const emptyTexture: WebGLTexture = gl.createTexture();
-
-        gl.bindTexture(gl.TEXTURE_2D, emptyTexture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-
-        return emptyTexture;
+    isTexture(value: unknown): value is GpuTexture {
+        return textureGateway.isTexture(value);
+    },
+    createEmptyTexture(type: import('../gpu/types').EmptyTexturePreset) {
+        return textureGateway.createEmptyTexture(type);
     },
     createMockCanvas() {
-        return new Texturity.Canvas(legacyStore.textureSize, legacyStore.textureSize);
+        return new textureGateway.Canvas(legacyStore.textureSize, legacyStore.textureSize);
     },
-    createMockTexture(type: string) {
+    createMockTexture(type: import('../gpu/types').EmptyTexturePreset) {
         return this.createEmptyTexture(type);
     },
-    textureToCanvas(texture: WebGLTexture): HTMLCanvasElement {
+    textureToCanvas(texture: GpuTexture) {
         const w = legacyStore.textureSize;
         const h = legacyStore.textureSize;
-        const canvas = new Texturity.Canvas(w, h);
-
-        return canvas
-            .drawTexture(texture, 0, 0, w, h)
-            .toCanvas(w, h)
+        return textureGateway.textureToCanvas(texture, w, h);
+    },
+    async textureToCanvasElement(texture: GpuTexture): Promise<HTMLCanvasElement> {
+        return resolveTextureReadback(this.textureToCanvas(texture));
     }
 }
 

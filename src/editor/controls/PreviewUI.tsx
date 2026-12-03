@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Preview } from './preview'
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import * as Texturity from 'texturity.js';
+import type { GpuTexture } from '../../gpu/texture-gateway'
+import { resolveTextureReadback, textureGateway } from '../../gpu/texture-gateway'
 import { legacyStore } from '../../store';
 
 export function PreviewUI(props: { data: Preview }) {
@@ -10,23 +9,33 @@ export function PreviewUI(props: { data: Preview }) {
     const height = 140
     const ref = useRef<HTMLDivElement>(null)
 
-    function texture2canvas(texture: WebGLTexture, w: number, h: number): HTMLCanvasElement {
-        const c = new Texturity.Canvas(w, h);
-
-        c.drawTexture(texture, 0, 0, w, h);
-
-        return c.toCanvas(w, h)
+    async function texture2canvas(texture: GpuTexture, w: number, h: number): Promise<HTMLCanvasElement> {
+        const canvas = new textureGateway.Canvas(w, h);
+        await Promise.resolve(canvas.drawTexture(texture, 0, 0, w, h));
+        return resolveTextureReadback(canvas.toCanvas(w, h));
     }
+
     useEffect(() => {
         if (!props.data.texture) return
-        if (!ref.current) return
+        const node = ref.current
+        if (!node) return
         const size = legacyStore.textureSize
-        const canvas = texture2canvas(props.data.texture, size, size)
-        canvas.style.width = '100%'
-        ref.current.innerHTML = ''
-        ref.current.appendChild(canvas)
-    }, [props.data.texture, ref.current])
-
+        let cancelled = false
+        texture2canvas(props.data.texture, size, size)
+            .then((canvas) => {
+                if (cancelled || !ref.current) return
+                canvas.style.width = '100%'
+                ref.current.innerHTML = ''
+                ref.current.appendChild(canvas)
+            })
+            .catch((err) => {
+                if (cancelled) return
+                console.error('[PreviewUI] texture readback failed', err)
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [props.data.texture])
 
     return (
         <div
@@ -34,12 +43,14 @@ export function PreviewUI(props: { data: Preview }) {
             style={{ width: `${width}px`, height: `${height}px` }}
             onPointerDown={e => {
                 e.stopPropagation()
-                const canvas = props.data.texture
-                    ? texture2canvas(props.data.texture, legacyStore.textureSize, legacyStore.textureSize)
-                    : document.createElement('canvas')
-
-                props.data.onClick({ canvas })
+                if (!props.data.texture) {
+                    props.data.onClick({ canvas: document.createElement('canvas') })
+                    return
+                }
+                texture2canvas(props.data.texture, legacyStore.textureSize, legacyStore.textureSize)
+                    .then((canvas) => props.data.onClick({ canvas }))
+                    .catch((err) => console.error('[PreviewUI] texture readback failed', err))
             }}
-        ></div>
+        />
     )
 }

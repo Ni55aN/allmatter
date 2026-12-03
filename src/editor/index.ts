@@ -1,6 +1,3 @@
-/* eslint-disable @typescript-eslint/ban-ts-comment */
-// @ts-ignore
-import * as Texturity from 'texturity.js';
 import { ClassicPreset, GetSchemes, NodeEditor } from 'rete';
 import { DataflowEngine } from 'rete-engine';
 // @ts-ignore
@@ -20,6 +17,7 @@ import { ColorPickerUI } from './controls/ColorPickerUI';
 import { importEditor } from './import-export';
 import { Modules } from './modules';
 import { ConnProps, Node } from './types'
+import { textureGateway } from '../gpu/texture-gateway';
 import { getConnectionSockets } from './utils';
 
 export const socket = new ClassicPreset.Socket("socket");
@@ -34,6 +32,7 @@ export type DiContainer = {
   updatePreview: (texture: { canvas: HTMLCanvasElement }) => void
   process: () => void
   updateMaterial: (maps: Record<string, HTMLCanvasElement>) => void
+  log: (message: string, type: 'info' | 'error') => void
   editor: NodeEditor<Schemes>
   modules: Modules
 }
@@ -52,12 +51,12 @@ export async function createEditor(
   const arrange = new AutoArrangePlugin<Schemes>();
   const engine = new DataflowEngine<Schemes>();
 
-  Texturity.clearCache();
-  Texturity.initGL('webgl2');
+  textureGateway.clearCache();
+  await textureGateway.init('webgl2');
 
   function _process() {
     engine.reset();
-    Texturity.disposeTextures();
+    textureGateway.disposeTextures();
 
     editor
       .getNodes()
@@ -80,6 +79,7 @@ export async function createEditor(
           updateMaterial: () => null,
           updateNode: () => null,
           updateControl: () => null,
+          log,
           editor,
           modules
         },
@@ -92,6 +92,7 @@ export async function createEditor(
     process,
     updatePreview,
     updateMaterial,
+    log,
     updateNode: (id) => area.update('node', id),
     updateControl: (id) => area.update('control', id),
     editor,

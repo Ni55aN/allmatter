@@ -2,7 +2,6 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePluginRadar } from 'vite-plugin-radar'
 import htmlConfig from 'vite-plugin-html-config'
-// import { join } from 'path'
 
 const seo = {
   title: 'Allmatter - 3D Material authoring tool powered by Rete.js',
@@ -42,7 +41,6 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      // 'texturity.js': join(__dirname, './texturity.js/src/index.js'),
       vue: 'vue/dist/vue.esm.js'
     }
   },

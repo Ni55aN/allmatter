@@ -26,10 +26,10 @@ export default class BinaryMathComponent extends ClassicPreset.Node {
     }
 
     order(a: any, b: any) {
-        if (a instanceof WebGLTexture)
+        if (Utils.isTexture(a))
             return [a, b]
 
-        if (b instanceof WebGLTexture)
+        if (Utils.isTexture(b))
             return [b, a]
 
         if (a instanceof Color)
@@ -51,7 +51,7 @@ export default class BinaryMathComponent extends ClassicPreset.Node {
         if (a instanceof Color)
             return new Color(f(a.r, b), f(a.g, b), f(a.b, b));
 
-        if (a instanceof WebGLTexture) {
+        if (Utils.isTexture(a)) {
             const result = Utils.createMockCanvas();
             const value = b instanceof Color ? b.array().map((v: number) => v / 255) : b;
 
