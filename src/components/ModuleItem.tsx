@@ -1,6 +1,6 @@
 import { Button, Input } from 'antd'
 import { useEffect, useState } from 'react'
-import { Drag } from 'rete-react-render-plugin'
+import { Drag } from 'rete-react-plugin'
 
 type Props = {
   name: string

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import styled from 'styled-components';
 // @ts-ignore
 import * as Texturity from 'texturity.js';
-import { useRete } from 'rete-react-render-plugin';
+import { useRete } from 'rete-react-plugin';
 import guideEditor from '../assets/projects/guide.json'
 import { useModules } from './Modules';
 import { createEditor } from '../editor';

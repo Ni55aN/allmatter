@@ -9,7 +9,7 @@ import { AreaExtensions, AreaPlugin } from 'rete-area-plugin';
 import { AutoArrangePlugin, Presets as ArrangePresets } from 'rete-auto-arrange-plugin'
 import { ConnectionPlugin, Presets as ConnectionPresets } from 'rete-connection-plugin';
 import { ContextMenuExtra, ContextMenuPlugin, Presets as ContextMenuPresets } from 'rete-context-menu-plugin';
-import { ReactArea2D, ReactRenderPlugin, Presets } from 'rete-react-render-plugin';
+import { ReactArea2D, ReactPlugin, Presets } from 'rete-react-plugin';
 import { debounce } from 'lodash';
 import { createRoot } from "react-dom/client";
 import * as Nodes from './components';
@@ -48,7 +48,7 @@ export async function createEditor(
   const editor = new NodeEditor<Schemes>();
   const area = new AreaPlugin<Schemes, AreaExtra>(container);
   const connection = new ConnectionPlugin<Schemes, AreaExtra>();
-  const render = new ReactRenderPlugin<Schemes, AreaExtra>({ createRoot });
+  const render = new ReactPlugin<Schemes, AreaExtra>({ createRoot });
   const arrange = new AutoArrangePlugin<Schemes>();
   const engine = new DataflowEngine<Schemes>();
 
@@ -179,7 +179,7 @@ export async function createEditor(
       const { data } = context;
       const { source, target } = getConnectionSockets(editor, data);
 
-      if (!source.isCompatibleWith(target)) {
+      if (!source || !target || !source.isCompatibleWith(target)) {
         log("Sockets are not compatible", "error");
         return;
       }
