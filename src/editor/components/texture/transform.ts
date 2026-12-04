@@ -59,7 +59,7 @@ export class Transform extends CommonTexture implements DataflowNode {
 
         result.transform(texture, x, y, repeat);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

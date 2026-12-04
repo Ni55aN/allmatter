@@ -1,5 +1,6 @@
 import { ClassicPreset } from "rete";
 import { BaseSchemes, NodeEditor, NodeId } from "rete";
+import type { TextureCanvas } from '../gpu/types';
 import {
   GpuTexture,
   resolveTextureReadback,
@@ -29,6 +30,18 @@ export default {
     },
     async textureToCanvasElement(texture: GpuTexture): Promise<HTMLCanvasElement> {
         return resolveTextureReadback(this.textureToCanvas(texture));
+    },
+    async canvasToGpuTexture(canvas: TextureCanvas): Promise<GpuTexture> {
+        const result = canvas.toTexture();
+        if (
+            result !== null &&
+            typeof result === 'object' &&
+            'then' in result &&
+            typeof (result as Promise<GpuTexture>).then === 'function'
+        ) {
+            return await result;
+        }
+        return result as GpuTexture;
     }
 }
 

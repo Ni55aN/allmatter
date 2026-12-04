@@ -1,6 +1,21 @@
 import { useEffect, useRef } from 'react';
 import styled from 'styled-components'
 
+async function canvasToPreviewUrl(canvas: HTMLCanvasElement): Promise<string> {
+  try {
+    const direct = canvas.toDataURL()
+    if (direct && direct.length > 32) return direct
+  } catch {
+    /* WebGPU canvas may reject toDataURL */
+  }
+  const bitmap = await createImageBitmap(canvas)
+  const scratch = document.createElement('canvas')
+  scratch.width = canvas.width
+  scratch.height = canvas.height
+  scratch.getContext('2d')!.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  return scratch.toDataURL()
+}
 
 export class TexturePreview {
   scale = 1
@@ -9,6 +24,7 @@ export class TexturePreview {
 
   constructor(private el: HTMLElement) {
     this.el = el;
+    this.el.style.backgroundRepeat = 'repeat'
 
     this.el.addEventListener('wheel', e => {
       const d = 0.2 * Math.sign(-e.deltaY);
@@ -60,7 +76,9 @@ export class TexturePreview {
   }
 
   update(src: string) {
+    this.el.replaceChildren()
     this.el.style.backgroundImage = `url('${src}')`;
+    this.el.style.backgroundRepeat = 'repeat'
     this.resize();
   }
 
@@ -85,7 +103,15 @@ export function TextureViewer({ canvas }: { canvas: HTMLCanvasElement }) {
   const preview = useRef<TexturePreview>()
 
   useEffect(() => {
-    preview.current?.update(canvas.toDataURL())
+    let cancelled = false
+    canvasToPreviewUrl(canvas)
+      .then((url) => {
+        if (!cancelled) preview.current?.update(url)
+      })
+      .catch((err) => console.error('[TextureViewer] preview url failed', err))
+    return () => {
+      cancelled = true
+    }
   }, [canvas])
 
   useEffect(() => {

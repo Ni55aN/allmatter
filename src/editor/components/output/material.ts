@@ -4,6 +4,10 @@ import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
 import { DiContainer } from '../../index';
+import {
+    recordTexturePipelinePhase,
+    texturePipelineTimingActive
+} from '../../texture-pipeline-timing';
 
 type Inputs = {
     diffuse?: GpuTexture[]
@@ -67,7 +71,8 @@ export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
             : Utils.createMockTexture('white');
 
         try {
-            this.di.updateMaterial({
+            const readbackStart = texturePipelineTimingActive() ? performance.now() : 0;
+            const maps = {
                 diffuse: await Utils.textureToCanvasElement(diffuse),
                 normal: await Utils.textureToCanvasElement(normal),
                 roughness: await Utils.textureToCanvasElement(roughness),
@@ -75,10 +80,17 @@ export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
                 emissive: await Utils.textureToCanvasElement(emissive),
                 displacement: await Utils.textureToCanvasElement(displacement),
                 alpha: await Utils.textureToCanvasElement(alpha)
-            });
+            };
+            if (texturePipelineTimingActive()) {
+                recordTexturePipelinePhase('outputReadback', performance.now() - readbackStart);
+                const uiStart = performance.now();
+                this.di.updateMaterial(maps);
+                recordTexturePipelinePhase('updateMaterial', performance.now() - uiStart);
+            } else {
+                this.di.updateMaterial(maps);
+            }
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            this.di.log(`Output material readback failed: ${message}`, 'error');
+            console.error('[Output material] readback failed', err);
         }
 
         return {}

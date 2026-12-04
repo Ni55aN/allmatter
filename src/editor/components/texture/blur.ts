@@ -42,7 +42,7 @@ export class Blur extends CommonTexture implements DataflowNode {
 
         result.blur(texture, radius);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

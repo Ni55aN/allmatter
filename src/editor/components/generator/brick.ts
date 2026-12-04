@@ -28,7 +28,7 @@ export class Brick extends CommonTexture {
         this.addInput('margin', inp2);
     }
 
-    data(inputs: any) {
+    async data(inputs: any) {
         const controlCount = (this.inputs['count']?.control as ClassicPreset.InputControl<'number'>).value
         const controlMargin = (this.inputs['margin']?.control as ClassicPreset.InputControl<'number'>).value
 
@@ -44,7 +44,7 @@ export class Brick extends CommonTexture {
         result.fillStyle([1, 1, 1, 1]);
         result.drawBricks(count, margin);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

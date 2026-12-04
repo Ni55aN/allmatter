@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import styled from 'styled-components';
 
 import * as THREE from 'three';
+import { NoColorSpace } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 
@@ -19,7 +20,10 @@ class MaterialPreviewFacade {
 
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>
 
-  constructor(private el: HTMLElement) {
+  constructor(
+    private el: HTMLElement,
+    private canvasTextureFlipY: boolean
+  ) {
     this.el = el;
 
     this.scene = new THREE.Scene();
@@ -170,7 +174,14 @@ class MaterialPreviewFacade {
       material[mapName].dispose();
       material[mapName] = null as never;
     }
-    texture.colorSpace = THREE.LinearSRGBColorSpace
+    const dataMap =
+      mapName === 'normalMap' ||
+      mapName === 'roughnessMap' ||
+      mapName === 'metalnessMap' ||
+      mapName === 'displacementMap' ||
+      mapName === 'alphaMap';
+    texture.colorSpace = dataMap ? NoColorSpace : THREE.LinearSRGBColorSpace;
+    texture.flipY = this.canvasTextureFlipY;
     texture.anisotropy = 8;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
@@ -190,14 +201,22 @@ class MaterialPreviewFacade {
   }
 }
 
-export function MaterialPreview({ geometry, maps }: { geometry: string, maps: Record<string, HTMLCanvasElement> }) {
+export function MaterialPreview({
+  geometry,
+  maps,
+  canvasTextureFlipY = true
+}: {
+  geometry: string
+  maps: Record<string, HTMLCanvasElement>
+  canvasTextureFlipY?: boolean
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const preview = useRef<MaterialPreviewFacade>()
 
   useEffect(() => {
     if (!ref.current) return
 
-    preview.current = new MaterialPreviewFacade(ref.current);
+    preview.current = new MaterialPreviewFacade(ref.current, canvasTextureFlipY);
     const resize = () => preview.current?.resize()
 
     preview.current.render()
@@ -206,19 +225,17 @@ export function MaterialPreview({ geometry, maps }: { geometry: string, maps: Re
     return () => {
       window.removeEventListener('resize', resize)
     }
-  }, [])
+  }, [canvasTextureFlipY])
+
+  useEffect(() => {
+    preview.current?.update(maps)
+  }, [maps, canvasTextureFlipY])
 
   useEffect(() => {
     if (preview.current) {
       preview.current.loadGeometry(geometry)
     }
   }, [geometry])
-
-  useEffect(() => {
-    if (preview.current) {
-      preview.current.update(maps)
-    }
-  }, [maps])
 
   return (
     <Styles ref={ref} data-tour="material-preview"></Styles>

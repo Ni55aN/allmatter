@@ -41,7 +41,7 @@ export default class BinaryMathComponent extends ClassicPreset.Node {
         return [a, b]
     }
 
-    calculate(inputs: any, expression: any) {
+    async calculate(inputs: any, expression: any) {
         const [a, b] = this.order(inputs['value1'] && inputs['value1'][0], inputs['value2'] && inputs['value2'][0]);
         const f = this.getFunction(expression);
 
@@ -57,7 +57,7 @@ export default class BinaryMathComponent extends ClassicPreset.Node {
 
             result.blend(a, value, expression);
 
-            return result.toTexture();
+            return Utils.canvasToGpuTexture(result);
         }
     }
 }

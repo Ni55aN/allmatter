@@ -21,7 +21,7 @@ export class Invert extends CommonTexture implements DataflowNode {
         this.addInput('image', inp);
     }
 
-    data(inputs: any) {
+    async data(inputs: any) {
         const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
@@ -30,7 +30,7 @@ export class Invert extends CommonTexture implements DataflowNode {
 
         result.blend(texture, 1, 'b - a');
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

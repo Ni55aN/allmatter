@@ -24,7 +24,7 @@ export interface TextureCanvas {
   blend(texture: GpuTexture, b: unknown, expression: string): TextureCanvas;
   transform(texture: GpuTexture, tx?: number, ty?: number, repeat?: number): TextureCanvas;
   normalMap(texture: GpuTexture, scale?: number): TextureCanvas;
-  toTexture(): GpuTexture;
+  toTexture(): GpuTexture | Promise<GpuTexture>;
   toCanvas(w: number, h: number): TextureReadback;
 }
 

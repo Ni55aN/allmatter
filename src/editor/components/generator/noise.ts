@@ -32,7 +32,7 @@ export class Noise extends CommonTexture {
 
         result.noise();
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

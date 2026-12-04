@@ -42,7 +42,7 @@ export class NormalMap extends CommonTexture implements DataflowNode {
 
         result.normalMap(texture, scale);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
         this.updatePreview(image);
 
         return {

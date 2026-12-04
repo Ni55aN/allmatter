@@ -29,7 +29,7 @@ export class Lightness extends CommonTexture implements DataflowNode {
         this.addInput('scalar', inp2);
     }
 
-    data(inputs: any) {
+    async data(inputs: any) {
         const scalarControl = (this.inputs['scalar']?.control as ClassicPreset.InputControl<'number'>).value
         const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
@@ -42,7 +42,7 @@ export class Lightness extends CommonTexture implements DataflowNode {
 
         result.blend(texture, scalar, 'a+b');
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 

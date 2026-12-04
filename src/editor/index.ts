@@ -17,8 +17,24 @@ import { ColorPickerUI } from './controls/ColorPickerUI';
 import { importEditor } from './import-export';
 import { Modules } from './modules';
 import { ConnProps, Node } from './types'
+import type { GpuBackendKind } from '../gpu/types';
 import { textureGateway } from '../gpu/texture-gateway';
+import {
+  beginTexturePipelinePass,
+  endTexturePipelinePass,
+  recordTexturePipelineNode,
+  texturePipelineTimingActive,
+  timeTexturePipelinePhase
+} from './texture-pipeline-timing';
 import { getConnectionSockets } from './utils';
+
+function nodeTimingLabel(node: Node | undefined): string {
+  if (!node) return 'unknown';
+  const label = (node as { label?: string }).label;
+  if (label) return label;
+  const ctor = node.constructor as { ID?: string };
+  return ctor.ID ?? String(node.id);
+}
 
 export const socket = new ClassicPreset.Socket("socket");
 
@@ -42,7 +58,8 @@ export async function createEditor(
   getModuleData: () => any,
   updateMaterial: (maps: Record<string, any>) => void,
   updatePreview: (texture: { canvas: HTMLCanvasElement }) => void,
-  log: (message: string, type: "info" | "error") => void
+  log: (message: string, type: "info" | "error") => void,
+  gpuBackend: GpuBackendKind = 'webgl2'
 ) {
   const editor = new NodeEditor<Schemes>();
   const area = new AreaPlugin<Schemes, AreaExtra>(container);
@@ -51,21 +68,68 @@ export async function createEditor(
   const arrange = new AutoArrangePlugin<Schemes>();
   const engine = new DataflowEngine<Schemes>();
 
-  textureGateway.clearCache();
-  await textureGateway.init('webgl2');
-
-  function _process() {
-    engine.reset();
-    textureGateway.disposeTextures();
-
-    editor
-      .getNodes()
-      .filter((n) => n instanceof Nodes.OutputMaterial)
-      .forEach((n) => {
-        engine.fetch(n.id)
-      })
+  if (texturePipelineTimingActive()) {
+    const fetchUpstream = engine.fetch.bind(engine);
+    const fetchWithTiming = async (node: string | Node) => {
+      const nodeId = typeof node === 'string' ? node : node.id;
+      const t0 = performance.now();
+      try {
+        return await fetchUpstream(node);
+      } finally {
+        recordTexturePipelineNode(nodeTimingLabel(editor.getNode(nodeId)), performance.now() - t0);
+      }
+    };
+    engine.fetch = fetchWithTiming as typeof engine.fetch;
   }
-  const process = debounce(_process, 500)
+
+  textureGateway.clearCache();
+  await textureGateway.init(gpuBackend);
+
+  let processTail: Promise<void> = Promise.resolve();
+  let processQueued = false;
+
+  async function runProcessPass() {
+    if (texturePipelineTimingActive()) {
+      beginTexturePipelinePass(gpuBackend);
+    }
+
+    await timeTexturePipelinePhase('reset', async () => {
+      engine.reset();
+    });
+    await timeTexturePipelinePhase('disposeTextures', async () => {
+      textureGateway.disposeTextures();
+    });
+
+    const outputs = editor
+      .getNodes()
+      .filter((n) => n instanceof Nodes.OutputMaterial);
+
+    await timeTexturePipelinePhase('dataflow', async () => {
+      for (const output of outputs) {
+        await engine.fetch(output.id);
+      }
+    });
+
+    if (texturePipelineTimingActive()) {
+      endTexturePipelinePass();
+    }
+  }
+
+  function scheduleProcess() {
+    if (processQueued) return;
+    processQueued = true;
+    processTail = processTail
+      .then(async () => {
+        processQueued = false;
+        await runProcessPass();
+      })
+      .catch((err) => {
+        processQueued = false;
+        log(err instanceof Error ? err.message : String(err), 'error');
+      });
+  }
+
+  const process = debounce(scheduleProcess, 500);
   const modules = new Modules(
     (path) => getModuleData()[path],
     async (path, editor) => {

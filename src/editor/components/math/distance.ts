@@ -13,9 +13,9 @@ export class Distance extends BinaryMathComponent implements DataflowNode {
         this.allocation = ['Math'];
     }
 
-    data(inputs: any) {
+    async data(inputs: any) {
         return {
-            value: super.calculate(inputs, 'abs(a - b)')
+            value: await super.calculate(inputs, 'abs(a - b)')
         }
     }
 

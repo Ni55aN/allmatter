@@ -37,7 +37,7 @@ export class Circle extends CommonTexture {
 
         result.drawCircle(size);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result);
 
         this.updatePreview(image);
 
