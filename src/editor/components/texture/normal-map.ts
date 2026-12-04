@@ -3,7 +3,7 @@ import { CommonTexture } from '../../common/components/texture';
 import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     scale: number
@@ -23,7 +23,7 @@ export class NormalMap extends CommonTexture implements DataflowNode {
         const inp = new ClassicPreset.Input(sockets.image, 'Image')
         const inp2 = new ClassicPreset.Input(sockets.num, 'Scale')
 
-        inp2.addControl(new ClassicPreset.InputControl('number', { initial: data.scale, change: di.process }));
+        inp2.addControl(new ClassicPreset.InputControl('number', { initial: data.scale, change: () => di.process(this.id) }));
 
         this.addInput('image', inp)
         this.addInput('scale', inp2);
@@ -42,7 +42,7 @@ export class NormalMap extends CommonTexture implements DataflowNode {
 
         result.normalMap(texture, scale);
 
-        const image = await Utils.canvasToGpuTexture(result);
+        const image = await Utils.canvasToGpuTexture(result, this.id);
         this.updatePreview(image);
 
         return {

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePluginRadar } from 'vite-plugin-radar'
@@ -44,4 +45,10 @@ export default defineConfig({
       vue: 'vue/dist/vue.esm.js'
     }
   },
+  test: {
+    environment: 'happy-dom',
+    include: ['tests/unit/**/*.test.ts'],
+    setupFiles: ['tests/unit/setup.ts'],
+    typecheck: { tsconfig: 'tsconfig.vitest.json' }
+  }
 })

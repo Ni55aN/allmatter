@@ -3,7 +3,7 @@ import { CommonTexture } from '../../common/components/texture';
 import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     radius: number
@@ -23,7 +23,7 @@ export class Blur extends CommonTexture implements DataflowNode {
         const inp = new ClassicPreset.Input(sockets.image, 'Image');
         const inp2 = new ClassicPreset.Input(sockets.image, 'Radius');
 
-        inp2.addControl(new ClassicPreset.InputControl('number', { initial: data.radius, change: di.process }));
+        inp2.addControl(new ClassicPreset.InputControl('number', { initial: data.radius, change: () => di.process(this.id) }));
 
         this.addInput('image', inp)
         this.addInput('radius', inp2);
@@ -42,7 +42,7 @@ export class Blur extends CommonTexture implements DataflowNode {
 
         result.blur(texture, radius);
 
-        const image = await Utils.canvasToGpuTexture(result);
+        const image = await Utils.canvasToGpuTexture(result, this.id);
 
         this.updatePreview(image);
 

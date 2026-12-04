@@ -1,8 +1,9 @@
 import { ClassicPreset, NodeEditor } from 'rete';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer, Schemes } from '../../index';
+import type { DiContainer, Schemes } from '../../di-container';
 import sockets from '../../sockets';
 import { Module, Modules } from '../../modules';
+import Utils from '../../utils';
 import { removeConnections } from '../../utils';
 
 type Data = {
@@ -28,6 +29,7 @@ export class ModuleNode extends ClassicPreset.Node implements DataflowNode {
                 this.path = path
                 if (await this.update()) {
                     di.updateNode(this.id)
+                    di.process(this.id);
                 }
             },
         });
@@ -74,8 +76,21 @@ export class ModuleNode extends ClassicPreset.Node implements DataflowNode {
 
     async data(inputs: Record<string, any>) {
         const data = await this.module?.exec(inputs);
+        if (!data) return {};
 
-        return data || {};
+        const outputs: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(data)) {
+            let v: unknown = value;
+            if (Array.isArray(v) && v.length === 1) {
+                v = v[0];
+            }
+            if (Utils.isTexture(v)) {
+                outputs[key] = v;
+                continue;
+            }
+            outputs[key] = value;
+        }
+        return outputs;
     }
 
     serialize(): Data {

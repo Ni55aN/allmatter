@@ -4,7 +4,9 @@ import styled from 'styled-components'
 import { Workspace } from './components/Workspace';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { About } from './components/About';
-import { legacyStore } from './store';
+import { TemplatePickerModal } from './components/TemplatePickerModal';
+import type { BuiltinTemplate } from './projects/builtin-templates';
+import { setAuthoringTextureSize } from './store';
 import { EditorLog, useEditor } from './components/NodeEditor';
 import { MaterialPreview } from './components/MaterialPreview';
 import { TextureViewer } from './components/TextureViewer';
@@ -25,6 +27,10 @@ import {
   readStoredGpuBackend,
   writeStoredGpuBackend
 } from './gpu/gpu-backend-preference';
+import { clearReadbackRegistry } from './gpu/readback-registry';
+import { resetMaterialMapsState } from './gpu/material-maps-state';
+import { invalidateNodePreviewReadbacks } from './gpu/node-preview-readback-batcher';
+import { clearStoredWorkspace } from './project-workspace-storage';
 
 const Content = styled(Layout.Content)`
   flex: 1%;
@@ -35,22 +41,22 @@ const Content = styled(Layout.Content)`
 
 type EditorSessionProps = {
   gpuBackend: GpuBackendKind
-  textureSize: number
   modelName: string
   file: unknown
   onMaps: (maps: Record<string, any>) => void
   log: EditorLog
   modulesRef: React.MutableRefObject<ModulesApi | null>
+  onSchedulePipelineReady: (schedule: (dirtyNodeId?: string) => void) => void
 }
 
 function EditorSession({
   gpuBackend,
-  textureSize,
   modelName,
   file,
   onMaps,
   log,
-  modulesRef
+  modulesRef,
+  onSchedulePipelineReady
 }: EditorSessionProps) {
   const [maps, setMaps] = useState<Record<string, any>>({})
   const [preview, setPreview] = useState(() => document.createElement('canvas'))
@@ -68,16 +74,17 @@ function EditorSession({
   })
 
   useEffect(() => {
+    resetMaterialMapsState();
+    clearReadbackRegistry();
+  }, [gpuBackend]);
+
+  useEffect(() => {
     modulesRef.current = editor.modules
   }, [editor.modules, modulesRef])
 
-  const processRef = useRef(editor.process)
-  processRef.current = editor.process
-
   useEffect(() => {
-    legacyStore.textureSize = textureSize
-    processRef.current()
-  }, [textureSize])
+    onSchedulePipelineReady(editor.schedulePipeline)
+  }, [editor.schedulePipeline, onSchedulePipelineReady])
 
   const fileLoadedRef = useRef<unknown>(null)
   useEffect(() => {
@@ -103,7 +110,18 @@ function EditorSession({
 
 function App() {
   const [openAbout, setOpenAbout] = useState(false)
-  const [textureSize, setTextureSize] = useState(legacyStore.textureSize)
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
+  const schedulePipelineRef = useRef<(dirtyNodeId?: string) => void>(() => undefined)
+  const onSchedulePipelineReady = useCallback((schedule: (dirtyNodeId?: string) => void) => {
+    schedulePipelineRef.current = schedule
+  }, [])
+  const onTextureSizeChange = useCallback((size: number) => {
+    setAuthoringTextureSize(size)
+    resetMaterialMapsState()
+    clearReadbackRegistry()
+    invalidateNodePreviewReadbacks()
+    schedulePipelineRef.current()
+  }, [])
   const [modelName, setModelName] = useState('cube')
   const [gpuBackend, setGpuBackend] = useState<GpuBackendKind>(readStoredGpuBackend)
   const [tour] = useState(new Tour())
@@ -116,6 +134,21 @@ function App() {
 
   const log = useCallback<EditorLog>((text, type) => {
     if (type === 'error') messageApi.error(text)
+  }, [messageApi])
+
+  const openBuiltinTemplate = useCallback(async (template: BuiltinTemplate) => {
+    if (!modulesRef.current) {
+      messageApi.warning('Editor is not ready yet')
+      return
+    }
+    clearStoredWorkspace()
+    setMaps({})
+    try {
+      await modulesRef.current.importModules(template.modules)
+    } catch (err) {
+      console.error('[template] import failed', err)
+      messageApi.error('Failed to load template')
+    }
   }, [messageApi])
 
   const requestGpuBackend = (next: GpuBackendKind) => {
@@ -138,7 +171,8 @@ function App() {
           label: 'New',
           key: 'new',
           onClick() {
-            modulesRef.current?.clear()
+            void modulesRef.current?.clear()
+            clearStoredWorkspace()
           }
         },
         {
@@ -146,6 +180,13 @@ function App() {
           key: 'open',
           onClick() {
             open()
+          }
+        },
+        {
+          label: 'Open from template',
+          key: 'open-template',
+          onClick() {
+            setTemplatePickerOpen(true)
           }
         },
         {
@@ -171,7 +212,7 @@ function App() {
         {
           label: (
             <InteractiveMenuItem label="Texture size">
-              <TextureSize min={8} max={12} onChange={setTextureSize} />
+              <TextureSize min={8} max={12} onChange={onTextureSizeChange} />
             </InteractiveMenuItem>
           ),
           style: { height: 'auto' },
@@ -229,8 +270,8 @@ function App() {
         <EditorSession
           key={gpuBackend}
           gpuBackend={gpuBackend}
-          textureSize={textureSize}
           modelName={modelName}
+          onSchedulePipelineReady={onSchedulePipelineReady}
           file={file}
           onMaps={setMaps}
           log={log}
@@ -238,6 +279,11 @@ function App() {
         />
       </Content>
       <About open={openAbout} hide={() => setOpenAbout(false)} />
+      <TemplatePickerModal
+        open={templatePickerOpen}
+        onClose={() => setTemplatePickerOpen(false)}
+        onSelect={openBuiltinTemplate}
+      />
     </Layout>
   )
 }

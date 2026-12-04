@@ -1,5 +1,5 @@
 import { NodeEditor, NodeId } from 'rete';
-import { DiContainer, Schemes } from "../editor"
+import type { DiContainer, Schemes } from './di-container';
 import * as Nodes from './components';
 import { Connection } from './connections';
 import { NodeFactory } from './components/types';

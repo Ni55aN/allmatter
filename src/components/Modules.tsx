@@ -18,7 +18,15 @@ const initialData = () => ({ nodes: [], connections: [] });
 
 export type ModulesApi = ReturnType<typeof useModules>['api']
 
-export function useModules({ opened }: { opened: () => void }) {
+export function useModules({
+  opened,
+  onWorkspaceChange,
+  onImportStart
+}: {
+  opened: () => void;
+  onWorkspaceChange?: () => void;
+  onImportStart?: () => void;
+}) {
     const [list, setList] = useState<Record<string, any>>({})
     const listRef = useRef<Record<string, any>>({})
     const diRef = useRef<DiContainer>()
@@ -36,6 +44,15 @@ export function useModules({ opened }: { opened: () => void }) {
         listRef.current[current.current] = exportEditor(getEditor());
     }, [])
 
+    const snapshot = useCallback(function snapshot() {
+        sync();
+        return { ...listRef.current };
+    }, [sync])
+
+    const notifyWorkspaceChange = useCallback(() => {
+        onWorkspaceChange?.();
+    }, [onWorkspaceChange])
+
     const rename = useCallback(function rename(from: string, to: string) {
         const item = listRef.current[from];
 
@@ -44,7 +61,8 @@ export function useModules({ opened }: { opened: () => void }) {
 
         if (current.current === from) current.current = to
         setList({ ...listRef.current })
-    }, [])
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
     const openModule = useCallback(async function openModule(name: string) {
         sync()
@@ -52,8 +70,10 @@ export function useModules({ opened }: { opened: () => void }) {
 
         if (!diRef.current) throw new Error('diRef.current')
 
-        await diRef.current.editor.clear()
-        await importEditor(diRef.current, listRef.current[name]);
+        await diRef.current.editGraph(async () => {
+            await diRef.current!.editor.clear()
+            await importEditor(diRef.current!, listRef.current[name])
+        })
         opened()
     }, [opened, sync])
 
@@ -63,7 +83,8 @@ export function useModules({ opened }: { opened: () => void }) {
 
         listRef.current[name] = data
         setList({ ...listRef.current })
-    }, [])
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
     const getCurrent = useCallback(function getCurrent() {
         if (!current.current) return null
@@ -77,35 +98,48 @@ export function useModules({ opened }: { opened: () => void }) {
 
         await getEditor().clear()
         setList(listRef.current)
-    }, [])
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
     const setDI = useCallback((di: DiContainer) => {
         diRef.current = di
     }, [])
 
     const importModules = useCallback(async function importModules(target: Record<string, any>) {
-        await clear();
+        if (!diRef.current) throw new Error('diRef.current')
 
-        Object.entries(target).map(([name, data]) => {
-            addModule(name, data)
-        });
+        onImportStart?.()
+        const first = Object.keys(target)[0]
 
-        await openModule(Object.keys(target)[0]);
-    }, [addModule, clear, openModule])
+        await diRef.current.editGraph(async () => {
+            Object.keys(listRef.current).forEach((name) => delete listRef.current[name])
+            current.current = null
+            await getEditor().clear()
+            Object.entries(target).forEach(([name, data]) => {
+                listRef.current[name] = data
+            })
+            setList({ ...listRef.current })
+        })
+
+        if (first) await openModule(first)
+        notifyWorkspaceChange()
+    }, [openModule, notifyWorkspaceChange, onImportStart])
 
     const api = useMemo(() => ({
         get list() {
-            return listRef.current
+            sync();
+            return listRef.current;
         },
         setDI,
         addModule,
         rename,
         openModule,
         sync,
+        snapshot,
         getCurrent,
         clear,
         importModules
-    }), [list, setDI, addModule, rename, openModule, sync, getCurrent, clear, importModules])
+    }), [list, setDI, addModule, rename, openModule, sync, snapshot, getCurrent, clear, importModules])
 
     const view = useMemo(() => (
         <Styles>

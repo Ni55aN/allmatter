@@ -3,7 +3,7 @@ import type { GpuTexture } from '../../../gpu/texture-gateway';
 import sockets from '../../sockets';
 import { Preview } from '../../controls/preview';
 import Utils from '../../utils';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 export class CommonTexture extends ClassicPreset.Node {
 

@@ -1,4 +1,4 @@
-import { ClassicPreset, GetSchemes, NodeEditor } from 'rete';
+import { NodeEditor } from 'rete';
 import { DataflowEngine } from 'rete-engine';
 // @ts-ignore
 import { saveAs } from 'file-saver';
@@ -7,7 +7,6 @@ import { AutoArrangePlugin, Presets as ArrangePresets } from 'rete-auto-arrange-
 import { ConnectionPlugin, Presets as ConnectionPresets } from 'rete-connection-plugin';
 import { ContextMenuExtra, ContextMenuPlugin, Presets as ContextMenuPresets } from 'rete-context-menu-plugin';
 import { ReactArea2D, ReactPlugin, Presets } from 'rete-react-plugin';
-import { debounce } from 'lodash';
 import { createRoot } from "react-dom/client";
 import * as Nodes from './components';
 import { Preview } from './controls/preview';
@@ -16,9 +15,17 @@ import { ColorPicker } from './controls/color-picker';
 import { ColorPickerUI } from './controls/ColorPickerUI';
 import { importEditor } from './import-export';
 import { Modules } from './modules';
-import { ConnProps, Node } from './types'
+import type { Node } from './types';
+import type { DiContainer, Schemes } from './di-container';
 import type { GpuBackendKind } from '../gpu/types';
 import { textureGateway } from '../gpu/texture-gateway';
+import {
+  bumpProcessGeneration,
+  disposeAllTrackedTextures,
+  flushPendingTextureDisposals
+} from '../gpu/texture-lifecycle';
+import { clearModuleExecCache } from './module-runtime-cache';
+import { resetMaterialMapsState } from '../gpu/material-maps-state';
 import {
   beginTexturePipelinePass,
   endTexturePipelinePass,
@@ -26,6 +33,18 @@ import {
   texturePipelineTimingActive,
   timeTexturePipelinePhase
 } from './texture-pipeline-timing';
+import {
+  TexturePipelineScheduler,
+  type PipelineInvalidation
+} from './texture-pipeline-scheduler';
+import { beginPipelinePass, endPipelinePass } from './pipeline-idle';
+import { flushNodePreviewReadbacks, requestNodePreviewFlush } from '../gpu/node-preview-readback-batcher';
+import {
+  beginGpuPresentCoalesce,
+  endGpuPresentCoalesce,
+  flushGpuPresentCoalesce
+} from '../gpu/pipeline-gpu-present';
+import { drainMaterialMapsUpdates } from '../gpu/material-maps-pending';
 import { getConnectionSockets } from './utils';
 
 function nodeTimingLabel(node: Node | undefined): string {
@@ -36,22 +55,11 @@ function nodeTimingLabel(node: Node | undefined): string {
   return ctor.ID ?? String(node.id);
 }
 
-export const socket = new ClassicPreset.Socket("socket");
+export { processSocket as socket } from './process-socket';
 
-export type Schemes = GetSchemes<Node, ConnProps>;
+export type { DiContainer, Schemes } from './di-container';
 
 type AreaExtra = ReactArea2D<Schemes> | ContextMenuExtra;
-
-export type DiContainer = {
-  updateControl: (id: string) => void
-  updateNode: (id: string) => void
-  updatePreview: (texture: { canvas: HTMLCanvasElement }) => void
-  process: () => void
-  updateMaterial: (maps: Record<string, HTMLCanvasElement>) => void
-  log: (message: string, type: 'info' | 'error') => void
-  editor: NodeEditor<Schemes>
-  modules: Modules
-}
 
 export async function createEditor(
   container: HTMLElement,
@@ -59,7 +67,8 @@ export async function createEditor(
   updateMaterial: (maps: Record<string, any>) => void,
   updatePreview: (texture: { canvas: HTMLCanvasElement }) => void,
   log: (message: string, type: "info" | "error") => void,
-  gpuBackend: GpuBackendKind = 'webgl2'
+  gpuBackend: GpuBackendKind = 'webgl2',
+  onGraphDocumentChange?: () => void
 ) {
   const editor = new NodeEditor<Schemes>();
   const area = new AreaPlugin<Schemes, AreaExtra>(container);
@@ -85,20 +94,32 @@ export async function createEditor(
   textureGateway.clearCache();
   await textureGateway.init(gpuBackend);
 
-  let processTail: Promise<void> = Promise.resolve();
-  let processQueued = false;
+  async function runProcessPass(invalidation: PipelineInvalidation) {
+    beginPipelinePass();
+    beginGpuPresentCoalesce();
+    try {
+    const coldPass = invalidation === 'cold';
 
-  async function runProcessPass() {
     if (texturePipelineTimingActive()) {
-      beginTexturePipelinePass(gpuBackend);
+      beginTexturePipelinePass(gpuBackend, { incremental: !coldPass, dirtyNodeId: coldPass ? undefined : invalidation });
     }
 
-    await timeTexturePipelinePhase('reset', async () => {
-      engine.reset();
-    });
-    await timeTexturePipelinePhase('disposeTextures', async () => {
-      textureGateway.disposeTextures();
-    });
+    if (coldPass) {
+      bumpProcessGeneration();
+      await timeTexturePipelinePhase('disposeTextures', async () => {
+        await textureGateway.waitForGpuPresentation?.();
+        clearModuleExecCache();
+        disposeAllTrackedTextures();
+        resetMaterialMapsState();
+      });
+      await timeTexturePipelinePhase('reset', async () => {
+        engine.reset();
+      });
+    } else {
+      await timeTexturePipelinePhase('reset', async () => {
+        engine.reset(invalidation);
+      });
+    }
 
     const outputs = editor
       .getNodes()
@@ -113,32 +134,31 @@ export async function createEditor(
     if (texturePipelineTimingActive()) {
       endTexturePipelinePass();
     }
+    } finally {
+      await flushNodePreviewReadbacks();
+      await flushGpuPresentCoalesce();
+      await drainMaterialMapsUpdates();
+      await textureGateway.waitForGpuPresentation?.();
+      flushPendingTextureDisposals();
+      endGpuPresentCoalesce();
+      endPipelinePass();
+      requestNodePreviewFlush();
+    }
   }
 
-  function scheduleProcess() {
-    if (processQueued) return;
-    processQueued = true;
-    processTail = processTail
-      .then(async () => {
-        processQueued = false;
-        await runProcessPass();
-      })
-      .catch((err) => {
-        processQueued = false;
-        log(err instanceof Error ? err.message : String(err), 'error');
-      });
-  }
+  const pipeline = new TexturePipelineScheduler(runProcessPass, log);
 
-  const process = debounce(scheduleProcess, 500);
   const modules = new Modules(
-    (path) => getModuleData()[path],
+    (path) => getModuleData()[path] as unknown,
     async (path, editor) => {
       const data = getModuleData()[path];
 
       if (!data) throw new Error("cannot find module");
       await importEditor(
         {
-          process: () => null,
+          process: () => undefined,
+          commitPipeline: () => Promise.resolve(),
+          editGraph: async (fn) => fn(),
           updatePreview: () => null,
           updateMaterial: () => null,
           updateNode: () => null,
@@ -153,7 +173,16 @@ export async function createEditor(
   );
 
   const di: DiContainer = {
-    process,
+    process: (id) => {
+      pipeline.schedule(id);
+      onGraphDocumentChange?.();
+    },
+    commitPipeline: () => pipeline.commit(),
+    editGraph: async (fn) => {
+      const result = await pipeline.editGraph(fn);
+      onGraphDocumentChange?.();
+      return result;
+    },
     updatePreview,
     updateMaterial,
     log,
@@ -234,8 +263,16 @@ export async function createEditor(
   AreaExtensions.showInputControl(area);
 
   editor.addPipe((context) => {
-    if (["connectioncreated", "connectionremoved"].includes(context.type)) {
-      process();
+    if (
+      [
+        'connectioncreated',
+        'connectionremoved',
+        'nodecreated',
+        'noderemoved'
+      ].includes(context.type)
+    ) {
+      pipeline.onTopologyChanged();
+      onGraphDocumentChange?.();
     }
     return context;
   });
@@ -259,7 +296,8 @@ export async function createEditor(
   return {
     di,
     editor,
-    process,
+    schedulePipeline: (id?: string) => pipeline.schedule(id),
+    commitPipeline: () => pipeline.commit(),
     destroy: () => area.destroy(),
     layout: () => arrange.layout(),
     zoomAt

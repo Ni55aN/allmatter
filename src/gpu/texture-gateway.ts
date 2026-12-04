@@ -49,6 +49,21 @@ export function createTexturityTextureGateway(): TexturePort {
     textureToCanvas(texture, width, height): TextureReadback {
       return Texturity.textureToCanvas(texture, width, height);
     },
+    texturesToCanvases(textures, width, height) {
+      return Texturity.texturesToCanvases(textures, width, height);
+    },
+    texturesToDisplayCanvases(textures, width, height, reuseCanvases, options) {
+      return Texturity.texturesToDisplayCanvases(textures, width, height, reuseCanvases, options);
+    },
+    waitForGpuPresentation() {
+      return Texturity.waitForGpuPresentation();
+    },
+    texturesToCanvasesReadback(textures, width, height) {
+      return Texturity.texturesToCanvases(textures, width, height);
+    },
+    releaseCanvas(canvas: TextureCanvas) {
+      Texturity.releaseCanvas(canvas);
+    },
     Canvas
   };
 }

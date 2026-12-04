@@ -11,6 +11,10 @@ node_modules
 dist
 dist-ssr
 *.local
+test-results
+playwright-report
+tests/e2e/.runtime-env.json
+.compare
 
 # Editor directories and files
 .vscode/*

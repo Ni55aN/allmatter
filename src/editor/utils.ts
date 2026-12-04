@@ -3,11 +3,12 @@ import { BaseSchemes, NodeEditor, NodeId } from "rete";
 import type { TextureCanvas } from '../gpu/types';
 import {
   GpuTexture,
-  resolveTextureReadback,
   textureGateway
 } from '../gpu/texture-gateway';
-import { legacyStore } from '../store'
-import { Schemes } from '.';
+import { readTextureToCanvasElement } from '../gpu/readback-registry';
+import { commitNodeOutput } from '../gpu/texture-lifecycle';
+import { getAuthoringTextureSize } from '../store'
+import type { Schemes } from './di-container';
 import { Socket } from './sockets';
 
 export default {
@@ -18,30 +19,35 @@ export default {
         return textureGateway.createEmptyTexture(type);
     },
     createMockCanvas() {
-        return new textureGateway.Canvas(legacyStore.textureSize, legacyStore.textureSize);
+        const size = getAuthoringTextureSize();
+        return new textureGateway.Canvas(size, size);
     },
     createMockTexture(type: import('../gpu/types').EmptyTexturePreset) {
         return this.createEmptyTexture(type);
     },
-    textureToCanvas(texture: GpuTexture) {
-        const w = legacyStore.textureSize;
-        const h = legacyStore.textureSize;
-        return textureGateway.textureToCanvas(texture, w, h);
-    },
     async textureToCanvasElement(texture: GpuTexture): Promise<HTMLCanvasElement> {
-        return resolveTextureReadback(this.textureToCanvas(texture));
+        const w = getAuthoringTextureSize();
+        const h = w;
+        return readTextureToCanvasElement(texture, w, h);
     },
-    async canvasToGpuTexture(canvas: TextureCanvas): Promise<GpuTexture> {
+    async canvasToGpuTexture(canvas: TextureCanvas, ownerNodeId?: string): Promise<GpuTexture> {
         const result = canvas.toTexture();
+        let texture: GpuTexture;
         if (
             result !== null &&
             typeof result === 'object' &&
             'then' in result &&
             typeof (result as Promise<GpuTexture>).then === 'function'
         ) {
-            return await result;
+            texture = await result;
+        } else {
+            texture = result as GpuTexture;
         }
-        return result as GpuTexture;
+        if (ownerNodeId) {
+            commitNodeOutput(ownerNodeId, texture);
+        }
+        textureGateway.releaseCanvas?.(canvas);
+        return texture;
     }
 }
 

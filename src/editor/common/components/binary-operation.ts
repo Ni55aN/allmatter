@@ -57,7 +57,7 @@ export default class BinaryMathComponent extends ClassicPreset.Node {
 
             result.blend(a, value, expression);
 
-            return Utils.canvasToGpuTexture(result);
+            return Utils.canvasToGpuTexture(result, this.id);
         }
     }
 }

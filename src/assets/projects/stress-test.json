@@ -1,0 +1,1144 @@
+{
+    "index": {
+        "nodes": [
+            {
+                "id": "0000000000000000",
+                "name": "Output material",
+                "data": {}
+            },
+            {
+                "id": "0000000000000001",
+                "name": "Circle texture",
+                "data": {
+                    "size": 0.62
+                }
+            },
+            {
+                "id": "0000000000000002",
+                "name": "Brick",
+                "data": {}
+            },
+            {
+                "id": "0000000000000003",
+                "name": "Noise texture",
+                "data": {}
+            },
+            {
+                "id": "0000000000000004",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000005",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000006",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000007",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "0000000000000008",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "0000000000000009",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "000000000000000a",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "000000000000000b",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "000000000000000c",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "000000000000000d",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "000000000000000e",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "000000000000000f",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "0000000000000010",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "0000000000000011",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "0000000000000012",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000013",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000014",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000015",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "0000000000000016",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000017",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000018",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000019",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "000000000000001a",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "000000000000001b",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "000000000000001c",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "000000000000001d",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "000000000000001e",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "000000000000001f",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000020",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "0000000000000021",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "0000000000000022",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "0000000000000023",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "0000000000000024",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000025",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000026",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000027",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "0000000000000028",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000029",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "000000000000002a",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "000000000000002b",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "000000000000002c",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "000000000000002d",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "000000000000002e",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "000000000000002f",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000030",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000031",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000032",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "0000000000000033",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.35
+                }
+            },
+            {
+                "id": "0000000000000034",
+                "name": "transform",
+                "data": {
+                    "x": 0.2,
+                    "y": 0.15,
+                    "repeat": 2
+                }
+            },
+            {
+                "id": "0000000000000035",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "0000000000000036",
+                "name": "transform",
+                "data": {
+                    "x": 0.05,
+                    "y": -0.1,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000037",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000038",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000039",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.45
+                }
+            },
+            {
+                "id": "000000000000003a",
+                "name": "blend",
+                "data": {}
+            },
+            {
+                "id": "000000000000003b",
+                "name": "blend",
+                "data": {}
+            },
+            {
+                "id": "000000000000003c",
+                "name": "Module",
+                "data": {
+                    "path": "stress-lane"
+                }
+            },
+            {
+                "id": "000000000000003d",
+                "name": "blend",
+                "data": {}
+            },
+            {
+                "id": "000000000000003e",
+                "name": "Circle texture",
+                "data": {
+                    "size": 0.58
+                }
+            },
+            {
+                "id": "000000000000003f",
+                "name": "transform",
+                "data": {
+                    "x": 0,
+                    "y": 0,
+                    "repeat": 8
+                }
+            },
+            {
+                "id": "0000000000000040",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000041",
+                "name": "normal map",
+                "data": {
+                    "scale": 1
+                }
+            },
+            {
+                "id": "0000000000000042",
+                "name": "Brick",
+                "data": {}
+            },
+            {
+                "id": "0000000000000043",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.35
+                }
+            },
+            {
+                "id": "0000000000000044",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "0000000000000045",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "0000000000000046",
+                "name": "Circle texture",
+                "data": {
+                    "size": 0.22
+                }
+            },
+            {
+                "id": "0000000000000047",
+                "name": "transform",
+                "data": {
+                    "x": 0.12,
+                    "y": -0.08,
+                    "repeat": 14
+                }
+            },
+            {
+                "id": "0000000000000048",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.25
+                }
+            },
+            {
+                "id": "0000000000000049",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "000000000000004a",
+                "name": "Noise texture",
+                "data": {}
+            },
+            {
+                "id": "000000000000004b",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "000000000000004c",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.2
+                }
+            },
+            {
+                "id": "000000000000004d",
+                "name": "blur",
+                "data": {
+                    "radius": 1
+                }
+            },
+            {
+                "id": "000000000000004e",
+                "name": "Circle texture",
+                "data": {
+                    "size": 0.45
+                }
+            },
+            {
+                "id": "000000000000004f",
+                "name": "transform",
+                "data": {
+                    "x": 0.25,
+                    "y": 0.25,
+                    "repeat": 5
+                }
+            },
+            {
+                "id": "0000000000000050",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "0000000000000051",
+                "name": "lightness",
+                "data": {
+                    "scalar": -0.25
+                }
+            }
+        ],
+        "connections": [
+            {
+                "source": "0000000000000001",
+                "sourceOutput": "image",
+                "target": "0000000000000004",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000004",
+                "sourceOutput": "image",
+                "target": "0000000000000005",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000005",
+                "sourceOutput": "image",
+                "target": "0000000000000006",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000006",
+                "sourceOutput": "image",
+                "target": "0000000000000007",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000007",
+                "sourceOutput": "image",
+                "target": "0000000000000008",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000008",
+                "sourceOutput": "image",
+                "target": "0000000000000009",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000009",
+                "sourceOutput": "image",
+                "target": "000000000000000a",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000a",
+                "sourceOutput": "image",
+                "target": "000000000000000b",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000b",
+                "sourceOutput": "image",
+                "target": "000000000000000c",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000c",
+                "sourceOutput": "image",
+                "target": "000000000000000d",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000d",
+                "sourceOutput": "image",
+                "target": "000000000000000e",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000e",
+                "sourceOutput": "image",
+                "target": "000000000000000f",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000000f",
+                "sourceOutput": "image",
+                "target": "0000000000000010",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000010",
+                "sourceOutput": "image",
+                "target": "0000000000000011",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000011",
+                "sourceOutput": "image",
+                "target": "0000000000000012",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000012",
+                "sourceOutput": "image",
+                "target": "0000000000000013",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000013",
+                "sourceOutput": "image",
+                "target": "0000000000000014",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000014",
+                "sourceOutput": "image",
+                "target": "0000000000000015",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000002",
+                "sourceOutput": "image",
+                "target": "0000000000000016",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000016",
+                "sourceOutput": "image",
+                "target": "0000000000000017",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000017",
+                "sourceOutput": "image",
+                "target": "0000000000000018",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000018",
+                "sourceOutput": "image",
+                "target": "0000000000000019",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000019",
+                "sourceOutput": "image",
+                "target": "000000000000001a",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001a",
+                "sourceOutput": "image",
+                "target": "000000000000001b",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001b",
+                "sourceOutput": "image",
+                "target": "000000000000001c",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001c",
+                "sourceOutput": "image",
+                "target": "000000000000001d",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001d",
+                "sourceOutput": "image",
+                "target": "000000000000001e",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001e",
+                "sourceOutput": "image",
+                "target": "000000000000001f",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000001f",
+                "sourceOutput": "image",
+                "target": "0000000000000020",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000020",
+                "sourceOutput": "image",
+                "target": "0000000000000021",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000021",
+                "sourceOutput": "image",
+                "target": "0000000000000022",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000022",
+                "sourceOutput": "image",
+                "target": "0000000000000023",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000023",
+                "sourceOutput": "image",
+                "target": "0000000000000024",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000024",
+                "sourceOutput": "image",
+                "target": "0000000000000025",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000025",
+                "sourceOutput": "image",
+                "target": "0000000000000026",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000026",
+                "sourceOutput": "image",
+                "target": "0000000000000027",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000003",
+                "sourceOutput": "image",
+                "target": "0000000000000028",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000028",
+                "sourceOutput": "image",
+                "target": "0000000000000029",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000029",
+                "sourceOutput": "image",
+                "target": "000000000000002a",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002a",
+                "sourceOutput": "image",
+                "target": "000000000000002b",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002b",
+                "sourceOutput": "image",
+                "target": "000000000000002c",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002c",
+                "sourceOutput": "image",
+                "target": "000000000000002d",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002d",
+                "sourceOutput": "image",
+                "target": "000000000000002e",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002e",
+                "sourceOutput": "image",
+                "target": "000000000000002f",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000002f",
+                "sourceOutput": "image",
+                "target": "0000000000000030",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000030",
+                "sourceOutput": "image",
+                "target": "0000000000000031",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000031",
+                "sourceOutput": "image",
+                "target": "0000000000000032",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000032",
+                "sourceOutput": "image",
+                "target": "0000000000000033",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000033",
+                "sourceOutput": "image",
+                "target": "0000000000000034",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000034",
+                "sourceOutput": "image",
+                "target": "0000000000000035",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000035",
+                "sourceOutput": "image",
+                "target": "0000000000000036",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000036",
+                "sourceOutput": "image",
+                "target": "0000000000000037",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000037",
+                "sourceOutput": "image",
+                "target": "0000000000000038",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000038",
+                "sourceOutput": "image",
+                "target": "0000000000000039",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000015",
+                "sourceOutput": "image",
+                "target": "000000000000003a",
+                "targetInput": "image1"
+            },
+            {
+                "source": "0000000000000027",
+                "sourceOutput": "image",
+                "target": "000000000000003a",
+                "targetInput": "image2"
+            },
+            {
+                "source": "000000000000003a",
+                "sourceOutput": "image",
+                "target": "000000000000003b",
+                "targetInput": "image1"
+            },
+            {
+                "source": "0000000000000039",
+                "sourceOutput": "image",
+                "target": "000000000000003b",
+                "targetInput": "image2"
+            },
+            {
+                "source": "000000000000003c",
+                "sourceOutput": "texture",
+                "target": "000000000000003d",
+                "targetInput": "image1"
+            },
+            {
+                "source": "000000000000003b",
+                "sourceOutput": "image",
+                "target": "000000000000003d",
+                "targetInput": "image2"
+            },
+            {
+                "source": "000000000000003d",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "diffuse"
+            },
+            {
+                "source": "000000000000003e",
+                "sourceOutput": "image",
+                "target": "000000000000003f",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000003f",
+                "sourceOutput": "image",
+                "target": "0000000000000040",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000040",
+                "sourceOutput": "image",
+                "target": "0000000000000041",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000041",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "normal"
+            },
+            {
+                "source": "0000000000000042",
+                "sourceOutput": "image",
+                "target": "0000000000000043",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000043",
+                "sourceOutput": "image",
+                "target": "0000000000000044",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000044",
+                "sourceOutput": "image",
+                "target": "0000000000000045",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000045",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "rough"
+            },
+            {
+                "source": "0000000000000046",
+                "sourceOutput": "image",
+                "target": "0000000000000047",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000047",
+                "sourceOutput": "image",
+                "target": "0000000000000048",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000048",
+                "sourceOutput": "image",
+                "target": "0000000000000049",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000049",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "metal"
+            },
+            {
+                "source": "000000000000004a",
+                "sourceOutput": "image",
+                "target": "000000000000004b",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000004b",
+                "sourceOutput": "image",
+                "target": "000000000000004c",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000004c",
+                "sourceOutput": "image",
+                "target": "000000000000004d",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000004d",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "emis"
+            },
+            {
+                "source": "000000000000004e",
+                "sourceOutput": "image",
+                "target": "000000000000004f",
+                "targetInput": "image"
+            },
+            {
+                "source": "000000000000004f",
+                "sourceOutput": "image",
+                "target": "0000000000000050",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000050",
+                "sourceOutput": "image",
+                "target": "0000000000000051",
+                "targetInput": "image"
+            },
+            {
+                "source": "0000000000000051",
+                "sourceOutput": "image",
+                "target": "0000000000000000",
+                "targetInput": "disp"
+            }
+        ]
+    },
+    "stress-lane": {
+        "nodes": [
+            {
+                "id": "00000000000003e8",
+                "name": "Circle texture",
+                "data": {
+                    "size": 0.48
+                }
+            },
+            {
+                "id": "00000000000003e9",
+                "name": "transform",
+                "data": {
+                    "x": 0.3,
+                    "y": -0.2,
+                    "repeat": 8
+                }
+            },
+            {
+                "id": "00000000000003ea",
+                "name": "blur",
+                "data": {
+                    "radius": 2
+                }
+            },
+            {
+                "id": "00000000000003eb",
+                "name": "invert",
+                "data": {}
+            },
+            {
+                "id": "00000000000003ec",
+                "name": "lightness",
+                "data": {
+                    "scalar": 0.25
+                }
+            },
+            {
+                "id": "00000000000003ed",
+                "name": "Output texture",
+                "data": {
+                    "name": "texture"
+                }
+            }
+        ],
+        "connections": [
+            {
+                "source": "00000000000003e8",
+                "sourceOutput": "image",
+                "target": "00000000000003e9",
+                "targetInput": "image"
+            },
+            {
+                "source": "00000000000003e9",
+                "sourceOutput": "image",
+                "target": "00000000000003ea",
+                "targetInput": "image"
+            },
+            {
+                "source": "00000000000003ea",
+                "sourceOutput": "image",
+                "target": "00000000000003eb",
+                "targetInput": "image"
+            },
+            {
+                "source": "00000000000003eb",
+                "sourceOutput": "image",
+                "target": "00000000000003ec",
+                "targetInput": "image"
+            },
+            {
+                "source": "00000000000003ec",
+                "sourceOutput": "image",
+                "target": "00000000000003ed",
+                "targetInput": "input"
+            }
+        ]
+    }
+}

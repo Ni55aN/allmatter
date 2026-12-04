@@ -1,8 +1,8 @@
 /**
  * Texture generation pipeline (allmatter → texturity.js):
  *
- * 1. UI / graph: `di.process()` (debounced) in `editor/index.ts`
- * 2. `runProcessPass`: `engine.reset()` → `textureGateway.disposeTextures()`
+ * 1. `TexturePipelineScheduler`: `editGraph` → `commitPipeline` on load; `di.process()` debounced for controls
+ * 2. `runProcessPass`: cold → `disposeAllTrackedTextures()` + `engine.reset()`; warm → `engine.reset(dirtyNodeId)`
  * 3. `engine.fetch(OutputMaterial id)` (rete-engine DataflowEngine):
  *    - recursively `fetchInputs` upstream connections
  *    - each node's `data()` (generators, transform, module exec, …)
@@ -16,6 +16,8 @@ type NodeRow = { node: string; ms: number };
 let passId = 0;
 let passStarted = 0;
 let backend: GpuBackendKind = 'webgl2';
+let passIncremental = false;
+let passDirtyNodeId: string | undefined;
 const phases: Record<string, number> = {};
 const nodes: NodeRow[] = [];
 
@@ -27,11 +29,16 @@ export function texturePipelineTimingActive() {
   return enabled();
 }
 
-export function beginTexturePipelinePass(gpuBackend: GpuBackendKind) {
+export function beginTexturePipelinePass(
+  gpuBackend: GpuBackendKind,
+  meta?: { incremental?: boolean; dirtyNodeId?: string }
+) {
   if (!enabled()) return;
   passId += 1;
   passStarted = performance.now();
   backend = gpuBackend;
+  passIncremental = Boolean(meta?.incremental);
+  passDirtyNodeId = meta?.dirtyNodeId;
   phases.reset = 0;
   phases.disposeTextures = 0;
   phases.dataflow = 0;
@@ -63,11 +70,43 @@ export async function timeTexturePipelinePhase<T>(
   }
 }
 
+export type TexturePipelinePassSnapshot = {
+  passId: number;
+  backend: GpuBackendKind;
+  totalMs: number;
+  incremental?: boolean;
+  dirtyNodeId?: string;
+  phases: Record<string, number>;
+  nodes: NodeRow[];
+};
+
+declare global {
+  interface Window {
+    __allmatterPipelineLog?: TexturePipelinePassSnapshot[];
+    __allmatterPipelineLast?: TexturePipelinePassSnapshot;
+  }
+}
+
 export function endTexturePipelinePass() {
   if (!enabled()) return;
   const totalMs = performance.now() - passStarted;
   const nodeSum = nodes.reduce((s, r) => s + r.ms, 0);
   const sorted = [...nodes].sort((a, b) => b.ms - a.ms);
+
+  const snapshot: TexturePipelinePassSnapshot = {
+    passId,
+    backend,
+    totalMs,
+    incremental: passIncremental,
+    dirtyNodeId: passDirtyNodeId,
+    phases: { ...phases },
+    nodes: [...nodes]
+  };
+  if (typeof window !== 'undefined') {
+    window.__allmatterPipelineLast = snapshot;
+    window.__allmatterPipelineLog = window.__allmatterPipelineLog ?? [];
+    window.__allmatterPipelineLog.push(snapshot);
+  }
 
   console.groupCollapsed(
     `[allmatter texture pipeline] pass #${passId} · ${backend} · ${totalMs.toFixed(1)} ms total`

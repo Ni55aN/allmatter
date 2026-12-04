@@ -8,7 +8,15 @@ import { OutputColor } from './components/output/color';
 import { OutputCurve } from './components/output/curve';
 import { OutputTexture } from './components/output/texture';
 import { InputNumber } from './components/input/number';
-import { Schemes } from '.';
+import type { Schemes } from './di-container';
+import {
+  collectModuleInternalHash,
+  getCachedModuleExec,
+  getOrCompileModule,
+  moduleExecSignature,
+  moduleRevision,
+  setCachedModuleExec
+} from './module-runtime-cache';
 
 
 export type Module = {
@@ -18,39 +26,39 @@ export type Module = {
 
 export class Modules {
   constructor(
-    private has: (path: string) => boolean,
+    private getData: (path: string) => unknown,
     private graph: (path: string, editor: NodeEditor<Schemes>) => Promise<void>
   ) { }
 
   public findModule = (path: string): null | Module => {
-    if (!this.has(path)) return null;
+    const data = this.getData(path);
+    if (!data) return null;
 
     return {
       apply: (editor: NodeEditor<Schemes>) => this.graph(path, editor),
       exec: async (inputData: Record<string, any>) => {
-        const engine = new DataflowEngine<Schemes>();
-        const editor = new NodeEditor<Schemes>();
+        const revision = moduleRevision(path, data);
+        const compiled = await getOrCompileModule(path, revision, (editor) =>
+          this.graph(path, editor)
+        );
 
-        editor.use(engine);
+        const internalHash = collectModuleInternalHash(compiled.editor.getNodes());
+        const signature = moduleExecSignature(inputData, internalHash);
+        const cached = getCachedModuleExec(path, signature);
+        if (cached) return cached;
 
-        await this.graph(path, editor);
+        compiled.engine.reset();
+        this.injectInputs(compiled.editor.getNodes(), inputData);
 
-        return this.execute(inputData, editor, engine);
+        const result = await this.retrieveOutputs(
+          compiled.editor.getNodes(),
+          compiled.engine
+        );
+        setCachedModuleExec(path, signature, result);
+        return result;
       }
     };
   };
-
-  private async execute(
-    inputs: Record<string, any>,
-    editor: NodeEditor<Schemes>,
-    engine: DataflowEngine<Schemes>
-  ) {
-    const nodes = editor.getNodes();
-
-    this.injectInputs(nodes, inputs);
-
-    return this.retrieveOutputs(nodes, engine);
-  }
 
   private static isInputNode<S extends Schemes>(node: S['Node']): node is S['Node'] & { inputValue: any } {
     return node instanceof InputColor

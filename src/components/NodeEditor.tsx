@@ -1,7 +1,15 @@
+import { debounce } from 'lodash';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import styled from 'styled-components';
 import { useRete } from 'rete-react-plugin';
-import guideEditor from '../assets/projects/guide.json'
+import { getDefaultBuiltinTemplate } from '../projects/builtin-templates';
+import {
+  readStoredWorkspace,
+  writeStoredWorkspace
+} from '../project-workspace-storage';
+import { resetMaterialMapsState } from '../gpu/material-maps-state';
+import { clearReadbackRegistry } from '../gpu/readback-registry';
+import { invalidateNodePreviewReadbacks } from '../gpu/node-preview-readback-batcher';
 import { ModulesApi, useModules } from './Modules';
 import { createEditor } from '../editor';
 import type { GpuBackendKind } from '../gpu/types';
@@ -44,14 +52,33 @@ export function useEditor({
   const modulesRef = useRef<ModulesApi | null>(null)
   const editorRef = useRef<Awaited<ReturnType<typeof createEditor>> | null>(null)
 
+  const persistWorkspace = useMemo(
+    () =>
+      debounce(() => {
+        const snap = modulesRef.current?.snapshot();
+        if (snap) writeStoredWorkspace(snap);
+      }, 800),
+    []
+  );
+
+  const changeMaterialRef = useRef(changeMaterial)
+  changeMaterialRef.current = changeMaterial
+
   const { api: modules, view: modulesView } = useModules({
+    onWorkspaceChange: () => persistWorkspace(),
+    onImportStart: () => {
+      changeMaterialRef.current({})
+      resetMaterialMapsState()
+      clearReadbackRegistry()
+      invalidateNodePreviewReadbacks()
+    },
     async opened() {
       const editor = editorRef.current
       if (!editor) return
 
       await editor.layout()
       editor.zoomAt()
-      editor.process()
+      await editor.commitPipeline()
     }
   })
   modulesRef.current = modules
@@ -64,8 +91,9 @@ export function useEditor({
       if (changePreviewRef.current) changePreviewRef.current(texture.canvas)
     },
     (text, type) => logRef.current(text, type),
-    gpuBackend
-  ), [changeMaterial, gpuBackend])
+    gpuBackend,
+    () => persistWorkspace()
+  ), [changeMaterial, gpuBackend, persistWorkspace])
   const [container, editor] = useRete(create)
   editorRef.current = editor ?? null
 
@@ -78,11 +106,29 @@ export function useEditor({
   useEffect(() => {
     if (!editor) return
     modules.setDI(editor.di)
-    modules.importModules(guideEditor)
+    const stored = readStoredWorkspace()
+    void modules.importModules(
+      stored ?? getDefaultBuiltinTemplate().modules
+    )
   }, [editor])
 
-  const process = useCallback(() => {
-    editor?.process()
+  useEffect(() => {
+    const flush = () => {
+      persistWorkspace.flush();
+      const snap = modulesRef.current?.snapshot();
+      if (snap && Object.keys(snap).length > 0) {
+        writeStoredWorkspace(snap);
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      persistWorkspace.flush();
+    };
+  }, [persistWorkspace])
+
+  const schedulePipeline = useCallback((dirtyNodeId?: string) => {
+    editor?.schedulePipeline(dirtyNodeId)
   }, [editor])
 
   const view = useMemo(() => (
@@ -94,7 +140,7 @@ export function useEditor({
 
   return useMemo(() => ({
     modules,
-    process,
+    schedulePipeline,
     view
-  }), [modules, process, view])
+  }), [modules, schedulePipeline, view])
 }

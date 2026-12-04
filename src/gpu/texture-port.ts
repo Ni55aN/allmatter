@@ -18,5 +18,26 @@ export interface TexturePort {
   isTexture(value: unknown): value is GpuTexture;
   createEmptyTexture(preset: EmptyTexturePreset): GpuTexture;
   textureToCanvas(texture: GpuTexture, width: number, height: number): TextureReadback;
+  texturesToCanvases?(
+    textures: GpuTexture[],
+    width: number,
+    height: number
+  ): Promise<HTMLCanvasElement[]>;
+  /** WebGPU: GPU blit into configured canvas (no mapAsync). */
+  texturesToDisplayCanvases?(
+    textures: GpuTexture[],
+    width: number,
+    height: number,
+    reuseCanvases?: Array<HTMLCanvasElement | null | undefined>,
+    options?: { wait?: boolean }
+  ): Promise<HTMLCanvasElement[]>;
+  waitForGpuPresentation?(): Promise<void>;
+  /** CPU readback path (export / fallback). */
+  texturesToCanvasesReadback?(
+    textures: GpuTexture[],
+    width: number,
+    height: number
+  ): Promise<HTMLCanvasElement[]>;
+  releaseCanvas?(canvas: TextureCanvas): void;
   readonly Canvas: TextureCanvasConstructor;
 }

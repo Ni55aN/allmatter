@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import styled from 'styled-components';
 
 import * as THREE from 'three';
+import { textureGateway } from '../gpu/texture-gateway';
 import { NoColorSpace } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -85,11 +86,31 @@ class MaterialPreviewFacade {
     this.scene.add(light2);
   }
 
+  /** Dense UV grid — low-poly OBJ + displacementScale≈1 tears faces at cube edges. */
+  private applyPreviewGeometry(name: string) {
+    const key = name.toLowerCase();
+    const previous = this.mesh.geometry;
+    if (key === 'cube') {
+      this.mesh.geometry = new THREE.BoxGeometry(1.6, 1.6, 1.6, 64, 64, 64);
+    } else if (key === 'sphere') {
+      this.mesh.geometry = new THREE.SphereGeometry(0.95, 96, 96);
+    } else {
+      return false;
+    }
+    previous?.dispose();
+    this.render();
+    return true;
+  }
+
   loadGeometry(name: string) {
+    if (this.applyPreviewGeometry(name)) return;
+
     new OBJLoader().load(`models/${name.toLowerCase()}.obj`, object => {
-      const child = object.children[0]
+      const child = object.children[0];
       if (child instanceof THREE.Mesh) {
-        this.mesh.geometry = child.geometry
+        const previous = this.mesh.geometry;
+        this.mesh.geometry = child.geometry;
+        previous?.dispose();
         this.render();
       }
     });
@@ -119,9 +140,9 @@ class MaterialPreviewFacade {
 
     this.scene.add(mesh);
     mesh.material = new THREE.MeshPhysicalMaterial();
-    mesh.material.roughness = 1.0;
-    mesh.material.metalness = 1.0;
-    mesh.material.emissive.setRGB(255, 255, 255);
+    mesh.material.roughness = 0.65;
+    mesh.material.metalness = 0.15;
+    mesh.material.emissive.setRGB(0, 0, 0);
     mesh.material.transparent = true;
     mesh.material.side = THREE.DoubleSide;
     mesh.material.alphaTest = 0.1;
@@ -166,7 +187,8 @@ class MaterialPreviewFacade {
     return src;
   }
 
-  updateMap(src: HTMLCanvasElement, mapName: Exclude<keyof typeof this.mesh.material, 'isMaterial'>) {
+  updateMap(src: HTMLCanvasElement | undefined, mapName: Exclude<keyof typeof this.mesh.material, 'isMaterial'>) {
+    if (!src || src.width < 1 || src.height < 1) return
     const texture = new THREE.CanvasTexture(src)
     const material = this.mesh.material
 
@@ -181,11 +203,16 @@ class MaterialPreviewFacade {
       mapName === 'displacementMap' ||
       mapName === 'alphaMap';
     texture.colorSpace = dataMap ? NoColorSpace : THREE.LinearSRGBColorSpace;
-    texture.flipY = this.canvasTextureFlipY;
+    texture.flipY =
+      textureGateway.getBackendKind() === 'webgpu' ? false : this.canvasTextureFlipY;
     texture.anisotropy = 8;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     material[mapName] = texture as never;
+    if (mapName === 'displacementMap') {
+      material.displacementScale = 0.07;
+      material.displacementBias = 0;
+    }
     this.mesh.material.needsUpdate = true;
   }
 
@@ -197,6 +224,10 @@ class MaterialPreviewFacade {
     this.updateMap(maps.emissive, 'emissiveMap');
     this.updateMap(maps.displacement, 'displacementMap');
     this.updateMap(maps.alpha, 'alphaMap');
+    if (!maps.displacement?.width) {
+      this.mesh.material.displacementScale = 0;
+      this.mesh.material.displacementBias = 0;
+    }
     this.render();
   }
 }
@@ -216,11 +247,14 @@ export function MaterialPreview({
   useEffect(() => {
     if (!ref.current) return
 
-    preview.current = new MaterialPreviewFacade(ref.current, canvasTextureFlipY);
+    try {
+      preview.current = new MaterialPreviewFacade(ref.current, canvasTextureFlipY);
+    } catch (error) {
+      console.error('[MaterialPreview] failed to create WebGL preview', error);
+      return;
+    }
+
     const resize = () => preview.current?.resize()
-
-    preview.current.render()
-
     window.addEventListener('resize', resize);
     return () => {
       window.removeEventListener('resize', resize)

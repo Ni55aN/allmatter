@@ -2,7 +2,7 @@ import { ClassicPreset } from 'rete';
 import modifyMath from '../../common/builders/math'
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     pow: number
@@ -25,7 +25,7 @@ export class Pow extends ClassicPreset.Node implements DataflowNode {
 
         inp.addControl(new ClassicPreset.InputControl('number', {
             initial: data.pow,
-            change: di.process
+            change: () => di.process(this.id)
         }));
 
         this.addInput('pow', inp);
