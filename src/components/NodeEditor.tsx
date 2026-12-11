@@ -13,6 +13,7 @@ import { invalidateNodePreviewReadbacks } from '../gpu/node-preview-readback-bat
 import { ModulesApi, useModules } from './Modules';
 import { createEditor } from '../editor';
 import type { GpuBackendKind } from '../gpu/types';
+import type { MaterialUiUpdate } from '../gpu/material-viewport';
 
 const Container = styled.div`
   width: 100%;
@@ -43,7 +44,7 @@ export function useEditor({
 }: {
   gpuBackend: GpuBackendKind
   changePreview: (canvas: HTMLCanvasElement) => void
-  changeMaterial: (maps: Record<string, any>) => void
+  changeMaterial: (update: MaterialUiUpdate) => void
   log: EditorLog
 }) {
   const logRef = useRef(log)
@@ -67,7 +68,7 @@ export function useEditor({
   const { api: modules, view: modulesView } = useModules({
     onWorkspaceChange: () => persistWorkspace(),
     onImportStart: () => {
-      changeMaterialRef.current({})
+      changeMaterialRef.current({} as import('../gpu/material-maps-state').MaterialMaps)
       resetMaterialMapsState()
       clearReadbackRegistry()
       invalidateNodePreviewReadbacks()

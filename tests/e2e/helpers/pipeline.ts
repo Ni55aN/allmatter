@@ -66,12 +66,24 @@ export async function materialPreviewHasContent(page: Page, minVariance = 800) {
     (minVar) => {
       const canvas = document.querySelector('.material-preview canvas') as HTMLCanvasElement | null;
       if (!canvas || canvas.width < 8) return false;
-      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-      if (!gl) return false;
       const w = canvas.width;
       const h = canvas.height;
-      const pixels = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      let pixels: Uint8Array;
+      if (gl) {
+        pixels = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      } else {
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) return false;
+        const scratch = document.createElement('canvas');
+        scratch.width = w;
+        scratch.height = h;
+        const sctx = scratch.getContext('2d');
+        if (!sctx) return false;
+        sctx.drawImage(canvas, 0, 0);
+        pixels = sctx.getImageData(0, 0, w, h).data;
+      }
       let sum = 0;
       let sumSq = 0;
       let lit = 0;

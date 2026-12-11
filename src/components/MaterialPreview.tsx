@@ -143,9 +143,10 @@ class MaterialPreviewFacade {
     mesh.material.roughness = 0.65;
     mesh.material.metalness = 0.15;
     mesh.material.emissive.setRGB(0, 0, 0);
-    mesh.material.transparent = true;
+    // Alpha map + transparency breaks depth (faces look detached) on Guide PBR.
+    mesh.material.transparent = false;
     mesh.material.side = THREE.DoubleSide;
-    mesh.material.alphaTest = 0.1;
+    mesh.material.alphaTest = 0;
     return mesh;
   }
 
@@ -160,7 +161,6 @@ class MaterialPreviewFacade {
     ];
 
     const reflectionmesh = new THREE.CubeTextureLoader().load(urls);
-    // reflectionmesh.
     this.scene.environment = reflectionmesh
   }
 
@@ -187,14 +187,24 @@ class MaterialPreviewFacade {
     return src;
   }
 
-  updateMap(src: HTMLCanvasElement | undefined, mapName: Exclude<keyof typeof this.mesh.material, 'isMaterial'>) {
+  updateMap(
+    src: HTMLCanvasElement | undefined,
+    mapName:
+      | 'map'
+      | 'normalMap'
+      | 'roughnessMap'
+      | 'metalnessMap'
+      | 'emissiveMap'
+      | 'displacementMap'
+      | 'alphaMap'
+  ) {
     if (!src || src.width < 1 || src.height < 1) return
     const texture = new THREE.CanvasTexture(src)
     const material = this.mesh.material
 
-    if (material[mapName] instanceof THREE.Texture) {
-      material[mapName].dispose();
-      material[mapName] = null as never;
+    const previous = material[mapName]
+    if (previous instanceof THREE.Texture) {
+      previous.dispose()
     }
     const dataMap =
       mapName === 'normalMap' ||
@@ -204,11 +214,15 @@ class MaterialPreviewFacade {
       mapName === 'alphaMap';
     texture.colorSpace = dataMap ? NoColorSpace : THREE.LinearSRGBColorSpace;
     texture.flipY =
-      textureGateway.getBackendKind() === 'webgpu' ? false : this.canvasTextureFlipY;
+      mapName === 'normalMap'
+        ? false
+        : textureGateway.getBackendKind() === 'webgpu'
+          ? false
+          : this.canvasTextureFlipY;
     texture.anisotropy = 8;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    material[mapName] = texture as never;
+    material[mapName] = texture;
     if (mapName === 'displacementMap') {
       material.displacementScale = 0.07;
       material.displacementBias = 0;
@@ -216,14 +230,49 @@ class MaterialPreviewFacade {
     this.mesh.material.needsUpdate = true;
   }
 
+  private clearMaterialMaps() {
+    const material = this.mesh.material;
+    const slots = [
+      'map',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'emissiveMap',
+      'displacementMap',
+      'alphaMap'
+    ] as const;
+    for (const slot of slots) {
+      const previous = material[slot];
+      if (previous instanceof THREE.Texture) {
+        previous.dispose();
+      }
+      material[slot] = null;
+    }
+    material.displacementScale = 0;
+    material.displacementBias = 0;
+    material.needsUpdate = true;
+    this.render();
+  }
+
   update(maps: Record<string, HTMLCanvasElement>) {
+    const hasDiffuse = Boolean(maps.diffuse && maps.diffuse.width > 0 && maps.diffuse.height > 0);
+    if (!hasDiffuse) {
+      this.clearMaterialMaps();
+      return;
+    }
     this.updateMap(maps.diffuse, 'map');
     this.updateMap(maps.normal, 'normalMap');
     this.updateMap(maps.roughness, 'roughnessMap');
     this.updateMap(maps.metalness, 'metalnessMap');
     this.updateMap(maps.emissive, 'emissiveMap');
     this.updateMap(maps.displacement, 'displacementMap');
-    this.updateMap(maps.alpha, 'alphaMap');
+    if (this.mesh.material.transparent) {
+      this.updateMap(maps.alpha, 'alphaMap');
+    } else {
+      const previous = this.mesh.material.alphaMap;
+      if (previous instanceof THREE.Texture) previous.dispose();
+      this.mesh.material.alphaMap = null;
+    }
     if (!maps.displacement?.width) {
       this.mesh.material.displacementScale = 0;
       this.mesh.material.displacementBias = 0;

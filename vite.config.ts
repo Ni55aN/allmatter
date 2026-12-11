@@ -1,6 +1,12 @@
 /// <reference types="vitest/config" />
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const repoRoot = path.dirname(fileURLToPath(import.meta.url))
+/** One Three build for core + addons so WebGPU renderer and OBJ loaders share classes. */
+const threeEntry = path.resolve(repoRoot, 'node_modules/three/build/three.webgpu.js')
 import { VitePluginRadar } from 'vite-plugin-radar'
 import htmlConfig from 'vite-plugin-html-config'
 
@@ -41,9 +47,15 @@ export default defineConfig({
     })
   ],
   resolve: {
+    dedupe: ['three'],
     alias: {
-      vue: 'vue/dist/vue.esm.js'
+      vue: 'vue/dist/vue.esm.js',
+      'three/webgpu': threeEntry
     }
+  },
+  optimizeDeps: {
+    include: ['three', 'three/webgpu'],
+    exclude: ['texturity.js']
   },
   test: {
     environment: 'happy-dom',

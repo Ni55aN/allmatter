@@ -27,6 +27,6 @@ test.describe('Material pipeline (WebGPU)', () => {
     await flushDebouncedProcess(page);
     const snapshot = await waitForMaterialPipeline(page);
     expect(snapshot.backend).toBe('webgpu');
-    expect(snapshot.phases.outputReadback).toBeGreaterThan(0);
+    expect(snapshot.phases.outputReadback).toBe(0);
   });
 });

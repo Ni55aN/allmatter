@@ -1,4 +1,5 @@
 import type { GetSchemes, NodeEditor } from 'rete';
+import type { MaterialUiUpdate } from '../gpu/material-viewport';
 import type { Modules } from './modules';
 import type { ConnProps, Node } from './types';
 
@@ -14,7 +15,7 @@ export type DiContainer = {
   commitPipeline: () => Promise<void>;
   /** Atomic graph replace (import / clear) without intermediate passes. */
   editGraph: <T>(fn: () => Promise<T>) => Promise<T>;
-  updateMaterial: (maps: Record<string, HTMLCanvasElement>) => void;
+  updateMaterial: (update: MaterialUiUpdate) => void;
   log: (message: string, type: 'info' | 'error') => void;
   editor: NodeEditor<Schemes>;
   modules: Modules;

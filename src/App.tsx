@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { About } from './components/About';
 import { TemplatePickerModal } from './components/TemplatePickerModal';
 import type { BuiltinTemplate } from './projects/builtin-templates';
-import { setAuthoringTextureSize } from './store';
+import { getAuthoringTextureSize, setAuthoringTextureSize } from './store';
 import { EditorLog, useEditor } from './components/NodeEditor';
 import { MaterialPreview } from './components/MaterialPreview';
 import { TextureViewer } from './components/TextureViewer';
@@ -28,8 +28,12 @@ import {
   writeStoredGpuBackend
 } from './gpu/gpu-backend-preference';
 import { clearReadbackRegistry } from './gpu/readback-registry';
-import { resetMaterialMapsState } from './gpu/material-maps-state';
+import { exportMaterialMapsAsCanvases, resetMaterialMapsState } from './gpu/material-maps-state';
+import type { MaterialUiUpdate } from './gpu/material-viewport';
+import { isCanvasMaterialViewport, isLegacyMaterialMapsUpdate } from './gpu/material-viewport';
 import { invalidateNodePreviewReadbacks } from './gpu/node-preview-readback-batcher';
+import { authoringReadbackSize } from './gpu/preview-readback-size';
+import { textureGateway } from './gpu/texture-gateway';
 import { clearStoredWorkspace } from './project-workspace-storage';
 
 const Content = styled(Layout.Content)`
@@ -43,7 +47,7 @@ type EditorSessionProps = {
   gpuBackend: GpuBackendKind
   modelName: string
   file: unknown
-  onMaps: (maps: Record<string, any>) => void
+  onMaps: (maps: Record<string, HTMLCanvasElement>) => void
   log: EditorLog
   modulesRef: React.MutableRefObject<ModulesApi | null>
   onSchedulePipelineReady: (schedule: (dirtyNodeId?: string) => void) => void
@@ -58,12 +62,29 @@ function EditorSession({
   modulesRef,
   onSchedulePipelineReady
 }: EditorSessionProps) {
-  const [maps, setMaps] = useState<Record<string, any>>({})
+  const [maps, setMaps] = useState<Record<string, HTMLCanvasElement>>({})
   const [preview, setPreview] = useState(() => document.createElement('canvas'))
 
-  const changeMaterial = useCallback((next: Record<string, any>) => {
-    setMaps(next)
-    onMaps(next)
+  const changeMaterial = useCallback((next: MaterialUiUpdate) => {
+    if (isLegacyMaterialMapsUpdate(next)) {
+      setMaps(next)
+      onMaps(next)
+      const diffuse = next.diffuse
+      if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
+        setPreview(diffuse)
+      }
+      return
+    }
+    if (isCanvasMaterialViewport(next)) {
+      setMaps(next.maps)
+      onMaps(next.maps)
+      const diffuse = next.maps.diffuse
+      if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
+        setPreview(diffuse)
+      }
+      return
+    }
+    console.warn('[App] ignored gpu material viewport update; expected canvas maps');
   }, [onMaps])
 
   const editor = useEditor({
@@ -74,8 +95,12 @@ function EditorSession({
   })
 
   useEffect(() => {
+    setMaps({})
     resetMaterialMapsState();
     clearReadbackRegistry();
+    void Promise.resolve(textureGateway.init(gpuBackend)).catch((err: unknown) => {
+      console.error('[EditorSession] texture backend init failed', err);
+    });
   }, [gpuBackend]);
 
   useEffect(() => {
@@ -99,7 +124,7 @@ function EditorSession({
         <MaterialPreview
           geometry={modelName}
           maps={maps}
-          canvasTextureFlipY
+          canvasTextureFlipY={gpuBackend !== 'webgpu'}
         />
       }
       texturePreview={<TextureViewer canvas={preview} />}
@@ -200,7 +225,15 @@ function App() {
           label: 'Export maps',
           key: 'export maps',
           onClick: () => {
-            saveTextures(maps)
+            void (async () => {
+              if (gpuBackend === 'webgpu') {
+                const size = authoringReadbackSize(getAuthoringTextureSize());
+                const exportMaps = await exportMaterialMapsAsCanvases(size, size);
+                saveTextures(exportMaps);
+                return;
+              }
+              saveTextures(maps);
+            })();
           }
         },
       ]

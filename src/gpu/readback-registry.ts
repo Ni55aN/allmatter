@@ -1,5 +1,5 @@
 import type { GpuTexture } from './types';
-import { resolveTextureReadback, type TextureReadback } from './types';
+import { resolveTextureReadback } from './types';
 import { textureGateway } from './texture-gateway';
 import { textureHandleId } from './texture-handle-id';
 import {
@@ -94,9 +94,11 @@ export async function readTexturesToCanvasElements(
       height
     );
   } else {
-    canvases = await Promise.all(
-      pending.map((row) => readTextureToCanvasElement(row.texture, width, height))
-    );
+    // WebGL shares one context — parallel textureToCanvas races (black node previews).
+    canvases = [];
+    for (const row of pending) {
+      canvases.push(await readTextureToCanvasElement(row.texture, width, height));
+    }
   }
 
   pending.forEach((row, i) => {

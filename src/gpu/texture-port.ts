@@ -2,6 +2,7 @@ import type {
   EmptyTexturePreset,
   GpuBackendKind,
   GpuTexture,
+  TextureCanvas,
   TextureCanvasConstructor,
   TextureReadback
 } from './types';
@@ -39,5 +40,8 @@ export interface TexturePort {
     height: number
   ): Promise<HTMLCanvasElement[]>;
   releaseCanvas?(canvas: TextureCanvas): void;
+  getWebGPUDevice?(): GPUDevice | null;
+  unwrapWebGPUTexture?(texture: GpuTexture): GPUTexture;
+  readWebGPUTextureSize?(texture: GpuTexture): { width: number; height: number };
   readonly Canvas: TextureCanvasConstructor;
 }

@@ -18,6 +18,7 @@ import { Modules } from './modules';
 import type { Node } from './types';
 import type { DiContainer, Schemes } from './di-container';
 import type { GpuBackendKind } from '../gpu/types';
+import type { MaterialUiUpdate } from '../gpu/material-viewport';
 import { textureGateway } from '../gpu/texture-gateway';
 import {
   bumpProcessGeneration,
@@ -45,6 +46,7 @@ import {
   flushGpuPresentCoalesce
 } from '../gpu/pipeline-gpu-present';
 import { drainMaterialMapsUpdates } from '../gpu/material-maps-pending';
+import { clearReadbackRegistry } from '../gpu/readback-registry';
 import { getConnectionSockets } from './utils';
 
 function nodeTimingLabel(node: Node | undefined): string {
@@ -64,7 +66,7 @@ type AreaExtra = ReactArea2D<Schemes> | ContextMenuExtra;
 export async function createEditor(
   container: HTMLElement,
   getModuleData: () => any,
-  updateMaterial: (maps: Record<string, any>) => void,
+  updateMaterial: (update: MaterialUiUpdate) => void,
   updatePreview: (texture: { canvas: HTMLCanvasElement }) => void,
   log: (message: string, type: "info" | "error") => void,
   gpuBackend: GpuBackendKind = 'webgl2',
@@ -134,15 +136,28 @@ export async function createEditor(
     if (texturePipelineTimingActive()) {
       endTexturePipelinePass();
     }
+
+    for (const node of editor.getNodes()) {
+      const ctrl = node.controls?.preview;
+      if (ctrl instanceof Preview) {
+        await area.update('control', ctrl.id);
+      }
+    }
     } finally {
-      await flushNodePreviewReadbacks();
       await flushGpuPresentCoalesce();
       await drainMaterialMapsUpdates();
       await textureGateway.waitForGpuPresentation?.();
-      flushPendingTextureDisposals();
       endGpuPresentCoalesce();
+      // Previews schedule readback in whenPipelineIdle() — must flush after idle, before dispose.
       endPipelinePass();
+      clearReadbackRegistry();
       requestNodePreviewFlush();
+      await flushNodePreviewReadbacks();
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      });
+      await flushNodePreviewReadbacks();
+      flushPendingTextureDisposals();
     }
   }
 

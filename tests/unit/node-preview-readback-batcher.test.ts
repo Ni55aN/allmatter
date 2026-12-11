@@ -6,6 +6,10 @@ const mocks = vi.hoisted(() => ({
   )
 }));
 
+vi.mock('../../src/gpu/texture-gateway', () => ({
+  textureGateway: { getBackendKind: () => 'webgpu' }
+}));
+
 vi.mock('../../src/gpu/readback-registry', () => ({
   readTexturesToCanvasElements: mocks.readTexturesToCanvasElements
 }));

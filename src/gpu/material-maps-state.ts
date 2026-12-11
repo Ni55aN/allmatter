@@ -2,6 +2,7 @@ import type { GpuTexture } from './types';
 import { readTexturesToCanvasElementsForMaterialViewport } from './readback-registry';
 import { textureGateway } from './texture-gateway';
 import { textureHandleId } from './texture-handle-id';
+import type { MaterialGpuMaps, MaterialViewportUpdate } from './material-viewport';
 
 export type MaterialMapSlot =
   | 'diffuse'
@@ -31,6 +32,14 @@ const emptyPresetForMock = new Map<MaterialMapSlot, '' | 'normal' | 'white'>([
 
 let lastSignatures: Partial<Record<MaterialMapSlot, string>> = {};
 let lastCanvases: Partial<Record<MaterialMapSlot, HTMLCanvasElement>> = {};
+let lastGpuSignatures: Partial<Record<MaterialMapSlot, string>> = {};
+let lastGpuMaps: Partial<Record<MaterialMapSlot, GpuTexture>> = {};
+let lastSlotInputs: SlotInput[] = [];
+
+/** 3D preview uses WebGL + CanvasTexture (readback once per pipeline). GPU bind sampling in Three WebGPU is still unreliable. */
+export function usesGpuMaterialViewport(): boolean {
+  return false;
+}
 
 function slotSignature(
   texture: GpuTexture,
@@ -44,6 +53,82 @@ function slotSignature(
 export function resetMaterialMapsState(): void {
   lastSignatures = {};
   lastCanvases = {};
+  lastGpuSignatures = {};
+  lastGpuMaps = {};
+  lastSlotInputs = [];
+}
+
+export function rememberMaterialSlotInputs(slots: SlotInput[]): void {
+  lastSlotInputs = slots;
+}
+
+export async function exportMaterialMapsAsCanvases(
+  width: number,
+  height: number
+): Promise<MaterialMaps> {
+  if (lastSlotInputs.length === 0) {
+    const slots: MaterialMapSlot[] = [
+      'diffuse',
+      'normal',
+      'roughness',
+      'metalness',
+      'emissive',
+      'displacement',
+      'alpha'
+    ];
+    return Object.fromEntries(
+      slots.map((slot) => [slot, mockTextureCanvas(slot)])
+    ) as MaterialMaps;
+  }
+  return resolveMaterialMaps(lastSlotInputs, width, height);
+}
+
+function mockTextureCanvas(slot: MaterialMapSlot): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2;
+  canvas.height = 2;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const fill =
+      slot === 'normal'
+        ? '#8080ff'
+        : slot === 'alpha'
+          ? '#ffffff'
+          : slot === 'emissive'
+            ? '#000000'
+            : '#808080';
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, 2, 2);
+  }
+  return canvas;
+}
+
+function resolveGpuMaterialMaps(slots: SlotInput[]): MaterialGpuMaps {
+  const out: Partial<MaterialGpuMaps> = {};
+  for (const { slot, texture } of slots) {
+    const sig = textureHandleId(texture);
+    if (lastGpuSignatures[slot] === sig && lastGpuMaps[slot]) {
+      out[slot] = lastGpuMaps[slot]!;
+      continue;
+    }
+    lastGpuSignatures[slot] = sig;
+    lastGpuMaps[slot] = texture;
+    out[slot] = texture;
+  }
+  return out as MaterialGpuMaps;
+}
+
+export async function resolveMaterialViewportMaps(
+  slots: SlotInput[],
+  width: number,
+  height: number
+): Promise<MaterialViewportUpdate> {
+  rememberMaterialSlotInputs(slots);
+  if (usesGpuMaterialViewport()) {
+    return { mode: 'gpu', maps: resolveGpuMaterialMaps(slots) };
+  }
+  const maps = await resolveMaterialMaps(slots, width, height);
+  return { mode: 'canvas', maps };
 }
 
 export async function resolveMaterialMaps(

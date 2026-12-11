@@ -1,8 +1,12 @@
 import type { GpuTexture } from './types';
 import { textureHandleId } from './texture-handle-id';
-import { readTexturesToCanvasElements } from './readback-registry';
+import {
+  readTextureToCanvasElement,
+  readTexturesToCanvasElements
+} from './readback-registry';
 import { nodePreviewReadbackSize } from './preview-readback-size';
 import { getAuthoringTextureSize } from '../store';
+import { textureGateway } from './texture-gateway';
 
 type BatchRow = {
   texture: GpuTexture;
@@ -13,6 +17,9 @@ const pending = new Map<string, BatchRow>();
 let flushScheduled = false;
 let flushInFlight: Promise<void> | null = null;
 
+/** WebGL2 shares one GL context — readbacks must not overlap (batch or parallel). */
+let webglSerialReadbacks: Promise<void> = Promise.resolve();
+
 function cloneCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const copy = document.createElement('canvas');
   copy.width = src.width;
@@ -22,11 +29,27 @@ function cloneCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   return copy;
 }
 
-/** Queue one GPU→canvas readback for a node preview; dedupes by texture per flush. */
+function scheduleWebGlPreviewReadback(
+  texture: GpuTexture,
+  onCanvas: (canvas: HTMLCanvasElement) => void
+): void {
+  const size = nodePreviewReadbackSize(getAuthoringTextureSize());
+  webglSerialReadbacks = webglSerialReadbacks.then(async () => {
+    const canvas = await readTextureToCanvasElement(texture, size, size);
+    onCanvas(cloneCanvas(canvas));
+  });
+}
+
+/** Queue one GPU→canvas readback for a node preview; dedupes by texture per flush (WebGPU). */
 export function scheduleNodePreviewReadback(
   texture: GpuTexture,
   onCanvas: (canvas: HTMLCanvasElement) => void
 ): void {
+  if (textureGateway.getBackendKind() !== 'webgpu') {
+    scheduleWebGlPreviewReadback(texture, onCanvas);
+    return;
+  }
+
   const key = textureHandleId(texture);
   let row = pending.get(key);
   if (!row) {
@@ -38,6 +61,7 @@ export function scheduleNodePreviewReadback(
 }
 
 export function requestNodePreviewFlush(): void {
+  if (textureGateway.getBackendKind() !== 'webgpu') return;
   if (flushScheduled) return;
   flushScheduled = true;
   queueMicrotask(() => {
@@ -47,6 +71,11 @@ export function requestNodePreviewFlush(): void {
 }
 
 export async function flushNodePreviewReadbacks(): Promise<void> {
+  if (textureGateway.getBackendKind() !== 'webgpu') {
+    await webglSerialReadbacks;
+    return;
+  }
+
   if (pending.size === 0) return;
   if (flushInFlight) {
     await flushInFlight;
@@ -63,9 +92,8 @@ export async function flushNodePreviewReadbacks(): Promise<void> {
     const canvases = await readTexturesToCanvasElements(textures, size, size);
     batch.forEach((row, index) => {
       const src = canvases[index]!;
-      const clone = row.listeners.length > 1;
       for (const listener of row.listeners) {
-        listener(clone ? cloneCanvas(src) : src);
+        listener(cloneCanvas(src));
       }
     });
   })();
@@ -80,6 +108,7 @@ export async function flushNodePreviewReadbacks(): Promise<void> {
 export function invalidateNodePreviewReadbacks(): void {
   pending.clear();
   flushScheduled = false;
+  webglSerialReadbacks = Promise.resolve();
 }
 
 export function resetNodePreviewBatcherForTests(): void {

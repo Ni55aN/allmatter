@@ -7,6 +7,7 @@ import type {
   GpuBackendKind,
   GpuTexture,
   TextureCanvasConstructor,
+  TextureCanvas,
   TextureReadback
 } from './types';
 
@@ -49,8 +50,8 @@ export function createTexturityTextureGateway(): TexturePort {
     textureToCanvas(texture, width, height): TextureReadback {
       return Texturity.textureToCanvas(texture, width, height);
     },
-    texturesToCanvases(textures, width, height) {
-      return Texturity.texturesToCanvases(textures, width, height);
+    texturesToCanvases(textures, width, height, options?: { forceDraw?: boolean }) {
+      return Texturity.texturesToCanvases(textures, width, height, options);
     },
     texturesToDisplayCanvases(textures, width, height, reuseCanvases, options) {
       return Texturity.texturesToDisplayCanvases(textures, width, height, reuseCanvases, options);
@@ -59,10 +60,24 @@ export function createTexturityTextureGateway(): TexturePort {
       return Texturity.waitForGpuPresentation();
     },
     texturesToCanvasesReadback(textures, width, height) {
-      return Texturity.texturesToCanvases(textures, width, height);
+      return Texturity.texturesToCanvases(textures, width, height, { forceDraw: true });
     },
     releaseCanvas(canvas: TextureCanvas) {
       Texturity.releaseCanvas(canvas);
+    },
+    getWebGPUDevice() {
+      const fn = (Texturity as { getWebGPUDevice?: () => GPUDevice | null }).getWebGPUDevice;
+      return typeof fn === 'function' ? fn() : null;
+    },
+    unwrapWebGPUTexture(texture: GpuTexture) {
+      return (Texturity as { unwrapWebGPUTexture: (t: GpuTexture) => GPUTexture }).unwrapWebGPUTexture(
+        texture
+      );
+    },
+    readWebGPUTextureSize(texture: GpuTexture) {
+      return (Texturity as {
+        readWebGPUTextureSize: (t: GpuTexture) => { width: number; height: number };
+      }).readWebGPUTextureSize(texture);
     },
     Canvas
   };

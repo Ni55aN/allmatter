@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Preview } from './preview'
-import type { GpuTexture } from '../../gpu/texture-gateway'
 import { readTextureToCanvasElement } from '../../gpu/readback-registry'
 import {
   getAuthoringTextureSize,
@@ -10,7 +9,6 @@ import {
   NODE_PREVIEW_DISPLAY_CSS_PX,
   nodePreviewReadbackSize
 } from '../../gpu/preview-readback-size';
-import { scheduleNodePreviewReadback } from '../../gpu/node-preview-readback-batcher';
 import { whenPipelineIdle } from '../pipeline-idle';
 
 export function PreviewUI(props: { data: Preview }) {
@@ -26,7 +24,7 @@ export function PreviewUI(props: { data: Preview }) {
     }), [])
 
     useEffect(() => {
-        const texture = props.data.texture
+        const preview = props.data
         const root = ref.current
         if (!root) return
 
@@ -40,15 +38,22 @@ export function PreviewUI(props: { data: Preview }) {
                     `[PreviewUI] readback ${canvas.width}×${canvas.height}, expected ${expected}×${expected} (Texture size)`
                 )
             }
-            canvas.style.width = '100%'
-            displayedCanvasRef.current = canvas
+            const display = document.createElement('canvas')
+            display.width = canvas.width
+            display.height = canvas.height
+            const ctx = display.getContext('2d')
+            if (ctx) ctx.drawImage(canvas, 0, 0)
+            display.style.width = '100%'
+            displayedCanvasRef.current = display
             ref.current.innerHTML = ''
-            ref.current.appendChild(canvas)
+            ref.current.appendChild(display)
         }
 
         const queueReadback = () => {
+            const texture = preview.texture
             if (cancelled || !texture || !visibleRef.current) return
-            scheduleNodePreviewReadback(texture, show)
+            const size = nodePreviewReadbackSize(authoringSize)
+            void readTextureToCanvasElement(texture, size, size).then(show)
         }
 
         const observer = new IntersectionObserver(
@@ -61,14 +66,14 @@ export function PreviewUI(props: { data: Preview }) {
             { root: null, threshold: 0.05 }
         )
         observer.observe(root)
-        whenPipelineIdle().then(queueReadback)
+        void whenPipelineIdle().then(queueReadback)
 
         return () => {
             cancelled = true
             displayedCanvasRef.current = null
             observer.disconnect()
         }
-    }, [props.data.texture, authoringSize])
+    }, [props.data.texture, props.data.revision, authoringSize])
 
     return (
         <div

@@ -29,7 +29,7 @@
   "homepage": "https://github.com/Ni55aN/allmatter#readme",
   "dependencies": {
     "@ant-design/icons": "^5.1.0",
-    "@types/three": "^0.152.0",
+    "@types/three": "^0.170.0",
     "antd": "^5.5.0",
     "color": "^4.2.3",
     "file-saver": "^2.0.5",
@@ -46,11 +46,12 @@
     "shepherd.js": "^11.1.1",
     "styled-components": "^5.3.10",
     "texturity.js": "file:../texturity.js",
-    "three": "^0.152.2",
+    "three": "^0.170.0",
     "use-file-picker": "^1.6.1",
     "vite-plugin-radar": "^0.9.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.49.1",
     "@types/file-saver": "^2.0.5",
     "@types/lodash": "^4.14.194",
     "@types/react": "^18.0.28",
@@ -62,11 +63,10 @@
     "eslint": "^8.38.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.3.4",
+    "happy-dom": "^15.11.7",
     "typescript": "^5.0.2",
     "vite": "^4.3.2",
     "vite-plugin-html-config": "^1.0.11",
-    "@playwright/test": "^1.49.1",
-    "happy-dom": "^15.11.7",
     "vitest": "^2.1.8"
   }
 }

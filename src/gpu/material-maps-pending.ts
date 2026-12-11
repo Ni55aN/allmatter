@@ -1,8 +1,8 @@
-import type { MaterialMaps } from './material-maps-state';
+import type { MaterialViewportUpdate } from './material-viewport';
 
-const pending: Promise<MaterialMaps>[] = [];
+const pending: Promise<MaterialViewportUpdate>[] = [];
 
-export function trackMaterialMapsUpdate(promise: Promise<MaterialMaps>): void {
+export function trackMaterialViewportUpdate(promise: Promise<MaterialViewportUpdate>): void {
   pending.push(promise);
 }
 
