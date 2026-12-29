@@ -146,20 +146,58 @@ export function TextureViewer({
   );
 
   useEffect(() => {
-    if (!isWebGpuDirect || !gpuTexture) return;
-    let cancelled = false;
-    const size = textureGateway.readWebGPUTextureSize?.(gpuTexture);
-    if (!size || size.width < 1 || size.height < 1) return;
-    textureGateway
-      .texturesToCanvasesReadback?.([gpuTexture], size.width, size.height)
-      .then((rows) => {
-        if (!cancelled && rows[0]) {
-          preview.current?.update(rows[0]);
-        }
-      })
-      .catch((err) => console.error('[TextureViewer] WebGPU readback failed', err));
+    if (!isWebGpuDirect || !gpuTexture || !ref.current) return;
+    const container = ref.current;
+    let viewCanvas = webgpuCanvasRef.current;
+    if (!viewCanvas || viewCanvas.parentElement !== container) {
+      viewCanvas = document.createElement('canvas');
+      viewCanvas.style.width = '100%';
+      viewCanvas.style.height = '100%';
+      viewCanvas.style.display = 'block';
+      webgpuCanvasRef.current = viewCanvas;
+      container.replaceChildren(viewCanvas);
+    }
+
+    const state = { scale: 1, x: 0, y: 0, mouse: null as null | [number, number] };
+    const draw = () => {
+      if (!viewCanvas) return;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      textureGateway.presentRepeatedTexture?.(gpuTexture, viewCanvas, w, h, state.x, state.y, state.scale);
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      state.scale = Math.max(0.1, state.scale * (1 + 0.2 * Math.sign(-e.deltaY)));
+      draw();
+    };
+    const onDown = (e: MouseEvent) => {
+      state.mouse = [e.clientX, e.clientY];
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!state.mouse) return;
+      e.preventDefault();
+      state.x += e.clientX - state.mouse[0];
+      state.y += e.clientY - state.mouse[1];
+      state.mouse = [e.clientX, e.clientY];
+      draw();
+    };
+    const onUp = () => {
+      state.mouse = null;
+    };
+
+    container.addEventListener('wheel', onWheel, { passive: true });
+    container.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('resize', draw);
+    draw();
+
     return () => {
-      cancelled = true;
+      container.removeEventListener('wheel', onWheel);
+      container.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('resize', draw);
     };
   }, [isWebGpuDirect, gpuTexture]);
 
@@ -169,7 +207,7 @@ export function TextureViewer({
   }, [canvas, isWebGpuDirect])
 
   useEffect(() => {
-    if (!ref.current) return
+    if (isWebGpuDirect || !ref.current) return
 
     const instance = new TexturePreview(ref.current);
     preview.current = instance;
@@ -181,7 +219,7 @@ export function TextureViewer({
       instance.destroy();
       preview.current = undefined;
     }
-  }, [])
+  }, [isWebGpuDirect])
 
   useEffect(() => {
     return () => {

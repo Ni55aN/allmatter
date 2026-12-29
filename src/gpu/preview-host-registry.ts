@@ -153,17 +153,21 @@ export async function flushDirtyVisiblePreviews(size: number): Promise<void> {
     return;
   }
 
-  // WebGL2 shares one global GL context: present sequentially directly into host.canvas.
+  // WebGL2 shares one global GL context: draw directly into host.canvas (zero temp canvas alloc).
   webglSerialChain = webglSerialChain.then(async () => {
     for (const host of dirty) {
       const texture = host.control.texture;
       if (!texture) continue;
-      const src = await resolveTextureReadback(textureGateway.textureToCanvas(texture, size, size));
       const dst = host.canvas;
-      if (dst.width !== src.width) dst.width = src.width;
-      if (dst.height !== src.height) dst.height = src.height;
-      const ctx = dst.getContext('2d');
-      if (ctx) ctx.drawImage(src, 0, 0);
+      const src = await resolveTextureReadback(
+        textureGateway.textureToCanvas(texture, size, size, dst)
+      );
+      if (src !== dst) {
+        if (dst.width !== src.width) dst.width = src.width;
+        if (dst.height !== src.height) dst.height = src.height;
+        const ctx = dst.getContext('2d');
+        if (ctx) ctx.drawImage(src, 0, 0);
+      }
       host.needsPresent = false;
       host.lastSize = size;
     }

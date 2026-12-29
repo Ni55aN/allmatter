@@ -25,7 +25,12 @@ export interface TexturePort {
   onDeviceLost?(listener: (info: { reason?: string; message?: string }) => void): () => void;
   isTexture(value: unknown): value is GpuTexture;
   createEmptyTexture(preset: EmptyTexturePreset): GpuTexture;
-  textureToCanvas(texture: GpuTexture, width: number, height: number): TextureReadback;
+  textureToCanvas(
+    texture: GpuTexture,
+    width: number,
+    height: number,
+    targetCanvas?: HTMLCanvasElement
+  ): TextureReadback;
   texturesToCanvases?(
     textures: GpuTexture[],
     width: number,
@@ -39,6 +44,15 @@ export interface TexturePort {
     reuseCanvases?: Array<HTMLCanvasElement | null | undefined>,
     options?: { wait?: boolean }
   ): Promise<HTMLCanvasElement[]>;
+  presentRepeatedTexture?(
+    texture: GpuTexture,
+    targetCanvas: HTMLCanvasElement,
+    width: number,
+    height: number,
+    panX?: number,
+    panY?: number,
+    scale?: number
+  ): boolean;
   waitForGpuPresentation?(): Promise<void>;
   /** CPU readback path (export / fallback). */
   texturesToCanvasesReadback?(

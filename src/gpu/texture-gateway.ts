@@ -78,14 +78,28 @@ export function createTexturityTextureGateway(): TexturePort {
     createEmptyTexture(preset: EmptyTexturePreset) {
       return Texturity.createEmptyTexture(preset);
     },
-    textureToCanvas(texture, width, height): TextureReadback {
-      return Texturity.textureToCanvas(texture, width, height);
+    textureToCanvas(texture, width, height, targetCanvas): TextureReadback {
+      return Texturity.textureToCanvas(texture, width, height, targetCanvas);
     },
     texturesToCanvases(textures, width, height, options?: { forceDraw?: boolean }) {
       return Texturity.texturesToCanvases(textures, width, height, options);
     },
     texturesToDisplayCanvases(textures, width, height, reuseCanvases, options) {
       return Texturity.texturesToDisplayCanvases(textures, width, height, reuseCanvases, options);
+    },
+    presentRepeatedTexture(texture, targetCanvas, width, height, panX = 0, panY = 0, scale = 1) {
+      const fn = (Texturity as {
+        presentRepeatedTexture?: (
+          t: GpuTexture,
+          c: HTMLCanvasElement,
+          w: number,
+          h: number,
+          px?: number,
+          py?: number,
+          s?: number
+        ) => boolean;
+      }).presentRepeatedTexture;
+      return typeof fn === 'function' ? fn(texture, targetCanvas, width, height, panX, panY, scale) : false;
     },
     waitForGpuPresentation() {
       return Texturity.waitForGpuPresentation();
