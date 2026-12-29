@@ -1,10 +1,10 @@
 import {
   LinearFilter,
+  LinearSRGBColorSpace,
   NoColorSpace,
   RenderTarget,
   RepeatWrapping,
   RGBAFormat,
-  SRGBColorSpace,
   Texture,
   UnsignedByteType,
   type ColorSpace
@@ -199,5 +199,5 @@ export function mapSlotColorSpace(mapName: string): ColorSpace {
     mapName === 'metalnessMap' ||
     mapName === 'displacementMap' ||
     mapName === 'alphaMap';
-  return dataMap ? NoColorSpace : SRGBColorSpace;
+  return dataMap ? NoColorSpace : LinearSRGBColorSpace;
 }

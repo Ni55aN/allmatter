@@ -3,6 +3,12 @@ import styled from 'styled-components';
 
 import * as THREE from 'three';
 import { textureGateway } from '../gpu/texture-gateway';
+import {
+  PREVIEW_CUBE_BEVEL_RADIUS,
+  PREVIEW_CUBE_SEGMENTS,
+  PREVIEW_CUBE_SIZE,
+  roundBoxGeometryInPlace
+} from '../gpu/rounded-cube-geometry';
 import { NoColorSpace } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -71,27 +77,37 @@ class MaterialPreviewFacade {
   }
 
   createLights() {
-    const alight = new THREE.AmbientLight(0xffffff, 0.2);
+    // Match Three.js r152 legacy lighting from main (no distance decay, PI irradiance factor).
+    const alight = new THREE.AmbientLight(0xffffff, 0.2 * Math.PI);
 
     this.scene.add(alight);
 
-    const light = new THREE.PointLight(0xffffff, 0.4);
+    const light = new THREE.PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
 
     light.position.set(2, 1, 2);
     this.scene.add(light);
 
-    const light2 = new THREE.PointLight(0xffffff, 0.4);
+    const light2 = new THREE.PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
 
     light2.position.set(-2, 2, -2.5);
     this.scene.add(light2);
   }
 
-  /** Dense UV grid — low-poly OBJ + displacementScale≈1 tears faces at cube edges. */
+  /** Densely subdivided rounded cube — smooth bevel normals prevent displacement tearing at edges. */
   private applyPreviewGeometry(name: string) {
     const key = name.toLowerCase();
     const previous = this.mesh.geometry;
     if (key === 'cube') {
-      this.mesh.geometry = new THREE.BoxGeometry(1.6, 1.6, 1.6, 64, 64, 64);
+      const box = new THREE.BoxGeometry(
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SEGMENTS,
+        PREVIEW_CUBE_SEGMENTS,
+        PREVIEW_CUBE_SEGMENTS
+      );
+      roundBoxGeometryInPlace(box, PREVIEW_CUBE_SIZE, PREVIEW_CUBE_BEVEL_RADIUS);
+      this.mesh.geometry = box;
     } else if (key === 'sphere') {
       this.mesh.geometry = new THREE.SphereGeometry(0.95, 96, 96);
     } else {
@@ -140,8 +156,9 @@ class MaterialPreviewFacade {
 
     this.scene.add(mesh);
     mesh.material = new THREE.MeshPhysicalMaterial();
-    mesh.material.roughness = 0.65;
-    mesh.material.metalness = 0.15;
+    // Match main's PBR multipliers so roughnessMap/metalnessMap drive full specular contrast.
+    mesh.material.roughness = 1.0;
+    mesh.material.metalness = 1.0;
     mesh.material.emissive.setRGB(0, 0, 0);
     // Alpha map + transparency breaks depth (faces look detached) on Guide PBR.
     mesh.material.transparent = false;
@@ -160,7 +177,9 @@ class MaterialPreviewFacade {
       path + 'nz' + format
     ];
 
-    const reflectionmesh = new THREE.CubeTextureLoader().load(urls);
+    const reflectionmesh = new THREE.CubeTextureLoader().load(urls, () => {
+      this.render();
+    });
     this.scene.environment = reflectionmesh
   }
 
@@ -209,17 +228,24 @@ class MaterialPreviewFacade {
           : this.canvasTextureFlipY;
 
     if (previous instanceof THREE.CanvasTexture) {
-      if (previous.image === src && previous.flipY === desiredFlipY) {
+      const prevImg = previous.image as HTMLCanvasElement | undefined;
+      if (prevImg === src && previous.flipY === desiredFlipY) {
         return;
       }
-      previous.image = src;
-      previous.flipY = desiredFlipY;
-      previous.needsUpdate = true;
-      if (mapName === 'displacementMap') {
-        material.displacementScale = 0.07;
-        material.displacementBias = 0;
+      const sameShape =
+        prevImg &&
+        prevImg.width === src.width &&
+        prevImg.height === src.height &&
+        previous.flipY === desiredFlipY;
+      if (sameShape) {
+        previous.image = src;
+        previous.needsUpdate = true;
+        if (mapName === 'displacementMap') {
+          material.displacementScale = 0.07;
+          material.displacementBias = 0;
+        }
+        return;
       }
-      return;
     }
 
     const texture = new THREE.CanvasTexture(src)

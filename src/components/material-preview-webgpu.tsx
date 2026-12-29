@@ -6,6 +6,7 @@ import {
   Color,
   CubeTextureLoader,
   DoubleSide,
+  LinearSRGBColorSpace,
   Mesh,
   MeshPhysicalMaterial,
   NoToneMapping,
@@ -14,7 +15,6 @@ import {
   RenderTarget,
   Scene,
   SphereGeometry,
-  SRGBColorSpace,
   WebGPURenderer
 } from 'three/webgpu';
 import type { BufferGeometry } from 'three/webgpu';
@@ -31,6 +31,12 @@ import {
 import { textureHandleId } from '../gpu/texture-handle-id';
 import { textureGateway } from '../gpu/texture-gateway';
 import { waitForTexturityWebGPUDevice } from '../gpu/wait-texturity-webgpu-device';
+import {
+  PREVIEW_CUBE_BEVEL_RADIUS,
+  PREVIEW_CUBE_SEGMENTS,
+  PREVIEW_CUBE_SIZE,
+  roundBoxGeometryInPlace
+} from '../gpu/rounded-cube-geometry';
 
 const Styles = styled.div`
   position: relative;
@@ -113,8 +119,8 @@ class MaterialPreviewWebGpuDriver {
         alpha: true,
         device
       });
-      renderer.setClearColor(new Color(0xe8e8e8), 1);
-      renderer.outputColorSpace = SRGBColorSpace;
+      renderer.setClearColor(new Color(0x000000), 0);
+      renderer.outputColorSpace = LinearSRGBColorSpace;
       renderer.toneMapping = NoToneMapping;
       await renderer.init();
       this.renderer = renderer;
@@ -136,9 +142,10 @@ class MaterialPreviewWebGpuDriver {
   private createMesh() {
     const mesh = new Mesh<BufferGeometry, MeshPhysicalMaterial>();
     mesh.material = new MeshPhysicalMaterial({
-      roughness: 0.65,
-      metalness: 0.15,
-      color: new Color(0.9, 0.9, 0.92),
+      // Match main's PBR multipliers so roughnessMap/metalnessMap drive full specular contrast.
+      roughness: 1.0,
+      metalness: 1.0,
+      color: new Color(1, 1, 1),
       side: DoubleSide,
       transparent: false
     });
@@ -148,11 +155,12 @@ class MaterialPreviewWebGpuDriver {
   }
 
   private createLights() {
-    this.scene.add(new AmbientLight(0xffffff, 0.35));
-    const light = new PointLight(0xffffff, 0.55);
+    // Match Three.js r152 legacy lighting from main (no distance decay, PI irradiance factor).
+    this.scene.add(new AmbientLight(0xffffff, 0.2 * Math.PI));
+    const light = new PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
     light.position.set(2, 1, 2);
     this.scene.add(light);
-    const light2 = new PointLight(0xffffff, 0.45);
+    const light2 = new PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
     light2.position.set(-2, 2, -2.5);
     this.scene.add(light2);
   }
@@ -176,7 +184,16 @@ class MaterialPreviewWebGpuDriver {
     const key = name.toLowerCase();
     const previous = this.mesh.geometry;
     if (key === 'cube') {
-      this.mesh.geometry = new BoxGeometry(1.6, 1.6, 1.6, 64, 64, 64);
+      const box = new BoxGeometry(
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SIZE,
+        PREVIEW_CUBE_SEGMENTS,
+        PREVIEW_CUBE_SEGMENTS,
+        PREVIEW_CUBE_SEGMENTS
+      );
+      roundBoxGeometryInPlace(box, PREVIEW_CUBE_SIZE, PREVIEW_CUBE_BEVEL_RADIUS);
+      this.mesh.geometry = box;
     } else if (key === 'sphere') {
       this.mesh.geometry = new SphereGeometry(0.95, 96, 96);
     } else {
@@ -220,8 +237,10 @@ class MaterialPreviewWebGpuDriver {
       `${path}pz${format}`,
       `${path}nz${format}`
     ];
-    const cube = new CubeTextureLoader().load(urls);
-    cube.colorSpace = SRGBColorSpace;
+    const cube = new CubeTextureLoader().load(urls, () => {
+      void this.render();
+    });
+    cube.colorSpace = LinearSRGBColorSpace;
     this.scene.environment = cube;
   }
 
