@@ -169,9 +169,22 @@ export function ensureSlotRenderTarget(
   });
   rt.texture.colorSpace = colorSpace;
   rt.texture.flipY = false;
-  (
-    renderer as unknown as { _textures: { updateTexture: (texture: Texture) => void } }
-  )._textures.updateTexture(rt.texture);
+  const texturesMap = (
+    renderer as unknown as {
+      _textures: {
+        updateTexture: (texture: Texture) => void;
+        get: (texture: Texture) => { initialized?: boolean; version?: number };
+      };
+    }
+  )._textures;
+  const backendData = (renderer.backend as unknown as WebGpuBackendInternals).get(rt.texture);
+  if (!backendData.initialized) {
+    texturesMap.updateTexture(rt.texture);
+  }
+  // Three.js r170 checks both initialized and version in Textures.updateTexture().
+  const texData = texturesMap.get(rt.texture);
+  texData.initialized = true;
+  texData.version = rt.texture.version;
   return rt;
 }
 

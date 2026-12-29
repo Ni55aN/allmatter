@@ -146,27 +146,21 @@ export function TextureViewer({
   );
 
   useEffect(() => {
-    if (!isWebGpuDirect || !gpuTexture || !ref.current) return;
-    const container = ref.current;
-    let viewCanvas = webgpuCanvasRef.current;
-    if (!viewCanvas || viewCanvas.parentElement !== container) {
-      viewCanvas = document.createElement('canvas');
-      viewCanvas.style.width = '100%';
-      viewCanvas.style.height = '100%';
-      viewCanvas.style.objectFit = 'contain';
-      viewCanvas.style.display = 'block';
-      webgpuCanvasRef.current = viewCanvas;
-      container.replaceChildren(viewCanvas);
-    }
+    if (!isWebGpuDirect || !gpuTexture) return;
+    let cancelled = false;
     const size = textureGateway.readWebGPUTextureSize?.(gpuTexture);
     if (!size || size.width < 1 || size.height < 1) return;
-    void textureGateway.texturesToDisplayCanvases?.(
-      [gpuTexture],
-      size.width,
-      size.height,
-      [viewCanvas],
-      { wait: false }
-    );
+    textureGateway
+      .texturesToCanvasesReadback?.([gpuTexture], size.width, size.height)
+      .then((rows) => {
+        if (!cancelled && rows[0]) {
+          preview.current?.update(rows[0]);
+        }
+      })
+      .catch((err) => console.error('[TextureViewer] WebGPU readback failed', err));
+    return () => {
+      cancelled = true;
+    };
   }, [isWebGpuDirect, gpuTexture]);
 
   useEffect(() => {
@@ -175,7 +169,7 @@ export function TextureViewer({
   }, [canvas, isWebGpuDirect])
 
   useEffect(() => {
-    if (isWebGpuDirect || !ref.current) return
+    if (!ref.current) return
 
     const instance = new TexturePreview(ref.current);
     preview.current = instance;
@@ -187,7 +181,7 @@ export function TextureViewer({
       instance.destroy();
       preview.current = undefined;
     }
-  }, [isWebGpuDirect])
+  }, [])
 
   useEffect(() => {
     return () => {

@@ -12,7 +12,7 @@ import { clearReadbackRegistry } from '../gpu/readback-registry';
 import { invalidateNodePreviewReadbacks } from '../gpu/node-preview-readback-batcher';
 import { ModulesApi, useModules } from './Modules';
 import { createEditor } from '../editor';
-import type { GpuBackendKind } from '../gpu/types';
+import type { GpuBackendKind, GpuTexture } from '../gpu/types';
 import type { MaterialUiUpdate } from '../gpu/material-viewport';
 
 const Container = styled.div`
@@ -43,7 +43,7 @@ export function useEditor({
   log
 }: {
   gpuBackend: GpuBackendKind
-  changePreview: (canvas: HTMLCanvasElement) => void
+  changePreview: (canvas: HTMLCanvasElement, texture?: GpuTexture | null) => void
   changeMaterial: (update: MaterialUiUpdate) => void
   log: EditorLog
 }) {
@@ -89,7 +89,9 @@ export function useEditor({
     () => modulesRef.current!.list,
     changeMaterial,
     texture => {
-      if (changePreviewRef.current) changePreviewRef.current(texture.canvas)
+      if (changePreviewRef.current) {
+        changePreviewRef.current(texture.canvas, texture.texture as GpuTexture | null | undefined)
+      }
     },
     (text, type) => logRef.current(text, type),
     gpuBackend,
@@ -98,7 +100,7 @@ export function useEditor({
   const [container, editor] = useRete(create)
   editorRef.current = editor ?? null
 
-  const changePreviewRef = useRef<(canvas: HTMLCanvasElement) => void>()
+  const changePreviewRef = useRef<(canvas: HTMLCanvasElement, texture?: GpuTexture | null) => void>()
 
   useEffect(() => {
     changePreviewRef.current = changePreview

@@ -29,6 +29,9 @@ import {
   writeStoredGpuBackend
 } from './gpu/gpu-backend-preference';
 import { clearReadbackRegistry } from './gpu/readback-registry';
+import { clearLifecycleTracking } from './gpu/texture-lifecycle';
+import { resetPreviewHosts } from './gpu/preview-host-registry';
+import { clearModuleExecCache } from './editor/module-runtime-cache';
 import { exportMaterialMapsAsCanvases, resetMaterialMapsState } from './gpu/material-maps-state';
 import type { MaterialUiUpdate, MaterialViewportUpdate } from './gpu/material-viewport';
 import { isCanvasMaterialViewport, isLegacyMaterialMapsUpdate } from './gpu/material-viewport';
@@ -96,15 +99,29 @@ function EditorSession({
     }
   }, [onMaps])
 
+  const changePreview = useCallback((canvas: HTMLCanvasElement, texture?: GpuTexture | null) => {
+    if (gpuBackend === 'webgpu' && texture) {
+      setPreviewGpuTexture(texture)
+      return
+    }
+    setPreviewGpuTexture(null)
+    setPreview(canvas)
+  }, [gpuBackend])
+
   const editor = useEditor({
     gpuBackend,
-    changePreview: setPreview,
+    changePreview,
     changeMaterial,
     log
   })
 
   useEffect(() => {
     setMaps({})
+    setGpuViewport(null)
+    setPreviewGpuTexture(null)
+    clearLifecycleTracking();
+    resetPreviewHosts();
+    clearModuleExecCache();
     resetMaterialMapsState();
     clearReadbackRegistry();
   }, [gpuBackend]);

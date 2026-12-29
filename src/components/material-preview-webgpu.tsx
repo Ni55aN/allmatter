@@ -100,6 +100,7 @@ class MaterialPreviewWebGpuDriver {
   private renderer!: WebGPURenderer;
   private controls!: OrbitControls;
   private readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  private disposed = false;
   readonly ready: Promise<void>;
 
   constructor(private readonly host: HTMLElement) {
@@ -130,8 +131,8 @@ class MaterialPreviewWebGpuDriver {
       domElement.style.height = '100%';
       this.host.appendChild(domElement);
       this.controls = this.createControls(domElement);
-      this.resize();
-      await this.render();
+      this.resizeWhenSized();
+      await renderer.renderAsync(this.scene, this.camera);
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       console.error('[MaterialPreview] WebGPU init failed', err);
@@ -246,6 +247,7 @@ class MaterialPreviewWebGpuDriver {
 
   async update(viewport: MaterialViewportUpdate) {
     await this.ready;
+    if (this.disposed) return;
     try {
       if (viewport.mode === 'gpu') {
         await this.applyGpuMaps(viewport.maps);
@@ -254,7 +256,6 @@ class MaterialPreviewWebGpuDriver {
       await this.render();
     } catch (error) {
       console.error('[MaterialPreview] WebGPU viewport update failed', error);
-      await this.render();
     }
   }
 
@@ -321,6 +322,7 @@ class MaterialPreviewWebGpuDriver {
 
   async render() {
     await this.ready;
+    if (this.disposed) return;
     await this.renderer.renderAsync(this.scene, this.camera);
   }
 
@@ -340,10 +342,11 @@ class MaterialPreviewWebGpuDriver {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, true);
-    void this.render();
+    void this.renderer.renderAsync(this.scene, this.camera);
   }
 
   dispose() {
+    this.disposed = true;
     for (const rt of this.slotTargets.values()) {
       rt.dispose();
     }
