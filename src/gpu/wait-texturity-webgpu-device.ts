@@ -5,12 +5,16 @@ import { textureGateway } from './texture-gateway';
  * Ensures the WebGPU backend is initialized — safe to call repeatedly.
  */
 export async function waitForTexturityWebGPUDevice(
-  timeoutMs = 60_000
+  timeoutMs = 60_000,
+  isCancelled?: () => boolean
 ): Promise<GPUDevice> {
   await Promise.resolve(textureGateway.init('webgpu'));
 
   const started = performance.now();
   while (performance.now() - started < timeoutMs) {
+    if (isCancelled?.()) {
+      throw new Error('[allmatter] WebGPU device wait cancelled');
+    }
     const device = textureGateway.getWebGPUDevice?.();
     if (device) return device;
     await new Promise<void>((resolve) => {

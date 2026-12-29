@@ -21,7 +21,7 @@ import type { MaterialViewportUpdate } from '../gpu/material-viewport';
 import { textureGateway } from '../gpu/texture-gateway';
 import { flushPendingTextureDisposals } from '../gpu/texture-lifecycle';
 import { configurePipelineSessionModuleReset, pipelineSession } from '../gpu/pipeline-session';
-import { clearModuleExecCache } from './module-runtime-cache';
+import { clearModuleRuntimeCache } from './module-runtime-cache';
 import {
   beginTexturePipelinePass,
   endTexturePipelinePass,
@@ -68,7 +68,7 @@ export async function createEditor(
   onGraphDocumentChange?: () => void
 ) {
   configurePreviewHostSizeGetter(getAuthoringTextureSize);
-  configurePipelineSessionModuleReset(clearModuleExecCache);
+  configurePipelineSessionModuleReset(clearModuleRuntimeCache);
   const editor = new NodeEditor<Schemes>();
   const area = new AreaPlugin<Schemes, AreaExtra>(container);
   const connection = new ConnectionPlugin<Schemes, AreaExtra>();

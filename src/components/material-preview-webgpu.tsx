@@ -123,7 +123,7 @@ class MaterialPreviewWebGpuDriver {
 
   private async initRenderer(): Promise<void> {
     try {
-      const device = await waitForTexturityWebGPUDevice();
+      const device = await waitForTexturityWebGPUDevice(60_000, () => this.disposed);
       if (this.disposed) return;
       const renderer = new WebGPURenderer({
         antialias: true,

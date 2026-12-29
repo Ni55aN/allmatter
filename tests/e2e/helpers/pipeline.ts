@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 export type PipelineSnapshot = {
   passId: number;
   backend: string;
+  incremental?: boolean;
   totalMs: number;
   phases: Record<string, number>;
 };
@@ -23,18 +24,19 @@ export async function openModule(page: Page, name: string) {
 
 export async function waitForMaterialPipeline(
   page: Page,
-  options?: { minTotalMs?: number; timeoutMs?: number }
+  options?: { minTotalMs?: number; minPassId?: number; timeoutMs?: number }
 ) {
   const minTotalMs = options?.minTotalMs ?? 40;
+  const minPassId = options?.minPassId ?? 0;
   const timeoutMs = options?.timeoutMs ?? 120_000;
 
   await page.waitForFunction(
-    (min) => {
+    ([min, minPass]) => {
       const p = (window as Window & { __allmatterPipelineLast?: PipelineSnapshot }).__allmatterPipelineLast;
       if (!p) return false;
-      return p.totalMs >= min && p.phases.dataflow > 0;
+      return p.passId >= minPass && p.totalMs >= min && p.phases.dataflow > 0;
     },
-    minTotalMs,
+    [minTotalMs, minPassId] as const,
     { timeout: timeoutMs }
   );
 
@@ -74,8 +76,6 @@ export async function materialPreviewHasContent(page: Page, minVariance = 800) {
         pixels = new Uint8Array(w * h * 4);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       } else {
-        const ctx = document.createElement('canvas').getContext('2d');
-        if (!ctx) return false;
         const scratch = document.createElement('canvas');
         scratch.width = w;
         scratch.height = h;

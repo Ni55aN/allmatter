@@ -80,13 +80,18 @@ export async function readTextureToCanvasElementReadback(
   const hit = cache.get(key);
   if (hit) return hit.promise;
 
-  const promise = textureGateway.texturesToCanvases
-    ? textureGateway.texturesToCanvases([texture], width, height).then((rows) => {
-        const first = rows[0];
-        if (!first) throw new Error('Readback returned no canvas');
-        return first;
-      })
-    : resolveTextureReadback(textureGateway.textureToCanvas(texture, width, height));
+  const promise = (
+    textureGateway.texturesToCanvases
+      ? textureGateway.texturesToCanvases([texture], width, height).then((rows) => {
+          const first = rows[0];
+          if (!first) throw new Error('Readback returned no canvas');
+          return first;
+        })
+      : resolveTextureReadback(textureGateway.textureToCanvas(texture, width, height))
+  ).catch((err) => {
+    cache.delete(key);
+    throw err;
+  });
   cache.set(key, { promise });
   return promise;
 }

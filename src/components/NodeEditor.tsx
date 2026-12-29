@@ -1,4 +1,4 @@
-import { debounce } from 'lodash';
+import { debounce } from '../utils/debounce';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import styled from 'styled-components';
 import { useRete } from 'rete-react-plugin';
@@ -83,7 +83,7 @@ export function useEditor({
 
   const create = useCallback((container: HTMLElement) => createEditor(
     container,
-    () => modulesRef.current!.list,
+    () => modulesRef.current?.list ?? {},
     changeMaterial,
     texture => {
       if (changePreviewRef.current) {

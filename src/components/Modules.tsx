@@ -68,11 +68,12 @@ export function useModules({
         sync()
         current.current = name
 
-        if (!diRef.current) throw new Error('diRef.current')
+        const di = diRef.current;
+        if (!di) throw new Error('diRef.current')
 
-        await diRef.current.editGraph(async () => {
-            await diRef.current!.editor.clear()
-            await importEditor(diRef.current!, listRef.current[name])
+        await di.editGraph(async () => {
+            await di.editor.clear()
+            await importEditor(di, listRef.current[name])
         })
         opened()
     }, [opened, sync])
@@ -97,7 +98,7 @@ export function useModules({
         current.current = null
 
         await getEditor().clear()
-        setList(listRef.current)
+        setList({})
         notifyWorkspaceChange()
     }, [notifyWorkspaceChange])
 
@@ -139,7 +140,7 @@ export function useModules({
         getCurrent,
         clear,
         importModules
-    }), [list, setDI, addModule, rename, openModule, sync, snapshot, getCurrent, clear, importModules])
+    }), [setDI, addModule, rename, openModule, sync, snapshot, getCurrent, clear, importModules])
 
     const view = useMemo(() => (
         <Styles>

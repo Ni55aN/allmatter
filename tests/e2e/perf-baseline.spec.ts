@@ -17,6 +17,9 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
   test.describe(`Perf baseline (${backend})`, () => {
     test(`cold index pass under ${COLD_PASS_CEILING_MS}ms`, async ({ page }) => {
       skipWithoutWebGl();
+      await setGpuBackend(page, backend);
+      await page.goto('/');
+
       if (backend === 'webgpu') {
         const hasWebGpu = await page.evaluate(async () => {
           if (!navigator.gpu) return false;
@@ -25,8 +28,6 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         test.skip(!hasWebGpu, 'WebGPU adapter not available');
       }
 
-      await setGpuBackend(page, backend);
-      await page.goto('/');
       await waitForGuideModules(page);
       await openModule(page, 'index');
       await flushDebouncedProcess(page);

@@ -246,13 +246,18 @@ function App() {
           key: 'export maps',
           onClick: () => {
             void (async () => {
-              if (gpuBackend === 'webgpu') {
-                const size = authoringReadbackSize(getAuthoringTextureSize());
-                const exportMaps = await exportMaterialMapsAsCanvases(size, size);
-                saveTextures(exportMaps);
-                return;
+              try {
+                if (gpuBackend === 'webgpu') {
+                  const size = authoringReadbackSize(getAuthoringTextureSize());
+                  const exportMaps = await exportMaterialMapsAsCanvases(size, size);
+                  saveTextures(exportMaps);
+                  return;
+                }
+                saveTextures(maps);
+              } catch (err) {
+                console.error('[export maps] failed', err);
+                messageApi.error('Failed to export maps');
               }
-              saveTextures(maps);
             })();
           }
         },

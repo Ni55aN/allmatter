@@ -1,4 +1,4 @@
-import { debounce } from 'lodash';
+import { debounce, type DebouncedFn } from '../utils/debounce';
 
 /** `cold` = dispose GPU caches and full dataflow reset; otherwise incremental from node id. */
 export type PipelineInvalidation = 'cold' | string;
@@ -20,7 +20,7 @@ export class TexturePipelineScheduler {
   private readonly pendingDirtyNodes = new Set<string>();
   private queued = false;
   private tail: Promise<void> = Promise.resolve();
-  private readonly debouncedFlush: ReturnType<typeof debounce>;
+  private readonly debouncedFlush: DebouncedFn<[]>;
 
   constructor(
     private readonly runPass: RunPass,

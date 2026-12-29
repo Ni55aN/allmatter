@@ -15,12 +15,29 @@ export type PreviewHost = {
   needsPresent: boolean;
   configuredWebGpu: boolean;
   lastSize: number;
+  onCanvasReplaced?: (next: HTMLCanvasElement, prev: HTMLCanvasElement) => void;
 };
 
 const hosts = new Map<string, PreviewHost>();
+const webGpuBoundCanvases = new WeakSet<HTMLCanvasElement>();
 let microtaskFlushScheduled = false;
 let webglSerialChain: Promise<void> = Promise.resolve();
 let sizeGetter: () => number = () => 512;
+
+/** Replace a canvas permanently bound to a 'webgpu' context with a fresh 2D-capable element. */
+function ensure2dCanvasForHost(host: PreviewHost): HTMLCanvasElement {
+  const current = host.canvas;
+  if (!webGpuBoundCanvases.has(current)) return current;
+  textureGateway.unconfigureDisplayCanvas?.(current);
+  const replacement = document.createElement('canvas');
+  replacement.style.cssText = current.style.cssText;
+  replacement.className = current.className;
+  current.replaceWith(replacement);
+  host.canvas = replacement;
+  host.configuredWebGpu = false;
+  host.onCanvasReplaced?.(replacement, current);
+  return replacement;
+}
 
 /** Cap simultaneous WebGPU preview swapchain VRAM (~double-buffered RGBA8). */
 const MAX_PREVIEW_SWAPCHAIN_BYTES = 512 * 1024 * 1024;
@@ -37,14 +54,19 @@ function isCanvasInViewport(canvas: HTMLCanvasElement): boolean {
   return rect.bottom > 0 && rect.right > 0 && rect.top < vh && rect.left < vw;
 }
 
-export function registerPreviewHost(control: PreviewHostControl, canvas: HTMLCanvasElement): PreviewHost {
+export function registerPreviewHost(
+  control: PreviewHostControl,
+  canvas: HTMLCanvasElement,
+  onCanvasReplaced?: (next: HTMLCanvasElement, prev: HTMLCanvasElement) => void
+): PreviewHost {
   const host: PreviewHost = {
     control,
     canvas,
     visible: null,
     needsPresent: true,
     configuredWebGpu: false,
-    lastSize: 0
+    lastSize: 0,
+    onCanvasReplaced
   };
   hosts.set(control.id, host);
   return host;
@@ -140,30 +162,28 @@ export async function flushDirtyVisiblePreviews(size: number): Promise<void> {
     await textureGateway.texturesToDisplayCanvases(textures, size, size, reuse, { wait: false });
     for (const host of activeCanvases) {
       if (hosts.get(host.control.id) !== host || host.control.texture === null) continue;
+      webGpuBoundCanvases.add(host.canvas);
       host.configuredWebGpu = true;
       host.needsPresent = false;
       host.lastSize = size;
     }
 
     if (overflow.length > 0 && textureGateway.texturesToCanvases) {
-      const overflow2d = overflow.filter((host) => !host.configuredWebGpu);
-      if (overflow2d.length > 0) {
-        const overflowTextures = overflow2d.map((host) => host.control.texture as GpuTexture);
-        const canvases = await textureGateway.texturesToCanvases(overflowTextures, size, size);
-        overflow2d.forEach((host, i) => {
-          if (hosts.get(host.control.id) !== host || host.control.texture === null) return;
-          const src = canvases[i];
-          if (!src) return;
-          const dst = host.canvas;
-          if (dst.width !== size) dst.width = size;
-          if (dst.height !== size) dst.height = size;
-          const ctx = dst.getContext('2d');
-          if (!ctx) return;
-          ctx.drawImage(src, 0, 0);
-          host.needsPresent = false;
-          host.lastSize = size;
-        });
-      }
+      const overflowTextures = overflow.map((host) => host.control.texture as GpuTexture);
+      const canvases = await textureGateway.texturesToCanvases(overflowTextures, size, size);
+      overflow.forEach((host, i) => {
+        if (hosts.get(host.control.id) !== host || host.control.texture === null) return;
+        const src = canvases[i];
+        if (!src) return;
+        const dst = ensure2dCanvasForHost(host);
+        if (dst.width !== size) dst.width = size;
+        if (dst.height !== size) dst.height = size;
+        const ctx = dst.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(src, 0, 0);
+        host.needsPresent = false;
+        host.lastSize = size;
+      });
     }
     return;
   }

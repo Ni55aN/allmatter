@@ -9,8 +9,8 @@ import {
 import { skipWithoutWebGl } from './gpu-fixture';
 
 test.describe('perf warm pass (A1)', () => {
-  test.beforeEach(async ({ page }, testInfo) => {
-    skipWithoutWebGl(testInfo);
+  test.beforeEach(async ({ page }) => {
+    skipWithoutWebGl();
     await setGpuBackend(page, 'webgl2');
     await page.goto('/');
     await waitForGuideModules(page);
@@ -20,15 +20,22 @@ test.describe('perf warm pass (A1)', () => {
   });
 
   test('incremental pass is not slower than 1.5× cold on WebGL2', async ({ page }) => {
-    const cold = await page.evaluate(() => window.__allmatterPipelineLast?.totalMs ?? 0);
+    const coldSnapshot = await page.evaluate(() => window.__allmatterPipelineLast);
+    const cold = coldSnapshot?.totalMs ?? 0;
+    const prevPassId = coldSnapshot?.passId ?? 0;
     expect(cold).toBeGreaterThan(0);
 
-    await page.locator('.rete-node').filter({ hasText: 'Lightness' }).first().click();
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('0.95');
+    const lightnessInput = page
+      .locator('[data-tour="node-editor"] input[type="number"]')
+      .first();
+    await lightnessInput.fill('0.95');
     await flushDebouncedProcess(page);
 
-    const warm = await waitForMaterialPipeline(page, { timeoutMs: 120_000 });
+    const warm = await waitForMaterialPipeline(page, {
+      minTotalMs: 0,
+      minPassId: prevPassId + 1,
+      timeoutMs: 120_000
+    });
     expect(warm.incremental).toBe(true);
     expect(warm.totalMs).toBeLessThan(cold * 1.5 + 50);
   });

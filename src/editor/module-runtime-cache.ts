@@ -103,7 +103,11 @@ export function clearModuleExecCache(): void {
   execCache.clear();
 }
 
-export function clearModuleRuntimeCacheForTests(): void {
+export function clearModuleRuntimeCache(): void {
   compiled.clear();
   execCache.clear();
+}
+
+export function clearModuleRuntimeCacheForTests(): void {
+  clearModuleRuntimeCache();
 }

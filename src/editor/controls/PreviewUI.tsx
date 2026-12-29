@@ -18,14 +18,13 @@ import { whenPipelineIdle } from '../pipeline-idle';
 export function PreviewUI(props: { data: Preview }) {
   const width = NODE_PREVIEW_DISPLAY_CSS_PX;
   const height = NODE_PREVIEW_DISPLAY_CSS_PX;
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const preview = props.data;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const host = registerPreviewHost(preview, canvas);
     const observer = new IntersectionObserver(
       (entries) => {
         const nextVisible = Boolean(entries[0]?.isIntersecting);
@@ -43,6 +42,11 @@ export function PreviewUI(props: { data: Preview }) {
       },
       { root: null, threshold: 0.05 }
     );
+    const host = registerPreviewHost(preview, canvas, (next, prev) => {
+      canvasRef.current = next;
+      observer.unobserve(prev);
+      observer.observe(next);
+    });
     observer.observe(canvas);
 
     return () => {
