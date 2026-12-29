@@ -1,53 +1,47 @@
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import * as Texturity from 'texturity.js';
 import { ClassicPreset } from "rete";
 import { BaseSchemes, NodeEditor, NodeId } from "rete";
-import { legacyStore } from '../store'
-import { Schemes } from '.';
+import type { EmptyTexturePreset, TextureCanvas } from '../gpu/types';
+import {
+  GpuTexture,
+  textureGateway
+} from '../gpu/texture-gateway';
+import { commitNodeOutput } from '../gpu/texture-lifecycle';
+import { getAuthoringTextureSize } from '../store'
+import type { Schemes } from './di-container';
 import { Socket } from './sockets';
 
-function getColor(type: string) {
-    switch (type) {
-        case 'normal':
-            return [128, 255, 128, 255];
-
-        case 'white':
-            return [255, 255, 255, 255];
-
-        default:
-            return [0, 0, 0, 255];
-    }
-}
-
 export default {
-    createEmptyTexture(type: string) {
-        const gl = Texturity.getGL();
-        const data = new Uint8Array(getColor(type));
-        const emptyTexture: WebGLTexture = gl.createTexture();
-
-        gl.bindTexture(gl.TEXTURE_2D, emptyTexture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-
-        return emptyTexture;
+    isTexture(value: unknown): value is GpuTexture {
+        return textureGateway.isTexture(value);
+    },
+    createEmptyTexture(type: EmptyTexturePreset) {
+        return textureGateway.createEmptyTexture(type);
     },
     createMockCanvas() {
-        return new Texturity.Canvas(legacyStore.textureSize, legacyStore.textureSize);
+        const size = getAuthoringTextureSize();
+        return new textureGateway.Canvas(size, size);
     },
-    createMockTexture(type: string) {
+    createMockTexture(type: EmptyTexturePreset) {
         return this.createEmptyTexture(type);
     },
-    textureToCanvas(texture: WebGLTexture): HTMLCanvasElement {
-        const w = legacyStore.textureSize;
-        const h = legacyStore.textureSize;
-        const canvas = new Texturity.Canvas(w, h);
-
-        return canvas
-            .drawTexture(texture, 0, 0, w, h)
-            .toCanvas(w, h)
+    async canvasToGpuTexture(canvas: TextureCanvas, ownerNodeId?: string): Promise<GpuTexture> {
+        const result = canvas.toTexture();
+        let texture: GpuTexture;
+        if (
+            result !== null &&
+            typeof result === 'object' &&
+            'then' in result &&
+            typeof (result as Promise<GpuTexture>).then === 'function'
+        ) {
+            texture = await result;
+        } else {
+            texture = result as GpuTexture;
+        }
+        if (ownerNodeId) {
+            commitNodeOutput(ownerNodeId, texture);
+        }
+        textureGateway.releaseCanvas?.(canvas);
+        return texture;
     }
 }
 

@@ -1,12 +1,15 @@
 import './App.css'
-import { Layout, MenuProps } from 'antd';
+import { Layout, MenuProps, message } from 'antd';
 import styled from 'styled-components'
 import { Workspace } from './components/Workspace';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { About } from './components/About';
-import { legacyStore } from './store';
-import { useEditor } from './components/NodeEditor';
+import { TemplatePickerModal } from './components/TemplatePickerModal';
+import type { BuiltinTemplate } from './projects/builtin-templates';
+import { getAuthoringTextureSize, setAuthoringTextureSize } from './store';
+import { EditorLog, useEditor } from './components/NodeEditor';
 import { MaterialPreview } from './components/MaterialPreview';
+import { MaterialPreviewWebGpu } from './components/material-preview-webgpu';
 import { TextureViewer } from './components/TextureViewer';
 import { Tour } from './tour';
 import { InteractiveMenuItem } from './components/shared/InteractiveMenuItem';
@@ -14,9 +17,23 @@ import { Header } from './components/Header';
 import { useProjectPicker } from './project-picker';
 import { useProjectSaver } from './project-saver';
 import { useMapsSaver } from './maps-saver';
-import { Model } from './components/settings/Model';
+import { Model, type ModelName } from './components/settings/Model';
 import { TextureSize } from './components/settings/TextureSize';
+import { GpuBackend } from './components/settings/GpuBackend';
 import { Menu } from './components/Menu';
+import type { ModulesApi } from './components/Modules';
+import type { GpuBackendKind, GpuTexture } from './gpu/types';
+import {
+  isWebGpuAvailable,
+  readStoredGpuBackend,
+  writeStoredGpuBackend
+} from './gpu/gpu-backend-preference';
+import { pipelineSession } from './gpu/pipeline-session';
+import { exportMaterialMapsAsCanvases } from './gpu/material-maps-state';
+import type { MaterialViewportUpdate } from './gpu/material-viewport';
+import { isCanvasMaterialViewport } from './gpu/material-viewport';
+import { authoringReadbackSize } from './gpu/preview-readback-size';
+import { clearStoredWorkspace } from './project-workspace-storage';
 
 const Content = styled(Layout.Content)`
   flex: 1%;
@@ -25,27 +42,168 @@ const Content = styled(Layout.Content)`
   padding: 0.5em;
 `
 
+type EditorSessionProps = {
+  gpuBackend: GpuBackendKind
+  modelName: string
+  file: unknown
+  onMaps: (maps: Record<string, HTMLCanvasElement>) => void
+  log: EditorLog
+  modulesRef: React.MutableRefObject<ModulesApi | null>
+  onSchedulePipelineReady: (schedule: (dirtyNodeId?: string) => void) => void
+  clearPreviewsRef: React.MutableRefObject<() => void>
+}
+
+function EditorSession({
+  gpuBackend,
+  modelName,
+  file,
+  onMaps,
+  log,
+  modulesRef,
+  onSchedulePipelineReady,
+  clearPreviewsRef
+}: EditorSessionProps) {
+  const [maps, setMaps] = useState<Record<string, HTMLCanvasElement>>({})
+  const [gpuViewport, setGpuViewport] = useState<MaterialViewportUpdate | null>(null)
+  const [preview, setPreview] = useState(() => document.createElement('canvas'))
+  const [previewGpuTexture, setPreviewGpuTexture] = useState<GpuTexture | null>(null)
+
+  useEffect(() => {
+    clearPreviewsRef.current = () => {
+      setMaps({})
+      setGpuViewport(null)
+      setPreview(document.createElement('canvas'))
+      setPreviewGpuTexture(null)
+      onMaps({})
+    }
+  }, [clearPreviewsRef, onMaps])
+
+  const changeMaterial = useCallback((next: MaterialViewportUpdate) => {
+    if (isCanvasMaterialViewport(next)) {
+      setMaps(next.maps)
+      setGpuViewport(next)
+      onMaps(next.maps)
+      setPreviewGpuTexture(null)
+      const diffuse = next.maps.diffuse
+      if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
+        setPreview(diffuse)
+      }
+      return
+    }
+    setGpuViewport(next)
+    if (next.maps.diffuse) {
+      setPreviewGpuTexture(next.maps.diffuse)
+    }
+  }, [onMaps])
+
+  const changePreview = useCallback((canvas: HTMLCanvasElement, texture?: GpuTexture | null) => {
+    if (gpuBackend === 'webgpu' && texture) {
+      setPreviewGpuTexture(texture)
+      return
+    }
+    setPreviewGpuTexture(null)
+    setPreview(canvas)
+  }, [gpuBackend])
+
+  const editor = useEditor({
+    gpuBackend,
+    changePreview,
+    changeMaterial,
+    log
+  })
+
+  useEffect(() => {
+    pipelineSession.resetForBackendSwitch();
+  }, [gpuBackend]);
+
+  useEffect(() => {
+    modulesRef.current = editor.modules
+  }, [editor.modules, modulesRef])
+
+  useEffect(() => {
+    onSchedulePipelineReady(editor.schedulePipeline)
+  }, [editor.schedulePipeline, onSchedulePipelineReady])
+
+  const fileLoadedRef = useRef<unknown>(null)
+  useEffect(() => {
+    if (!file || file === fileLoadedRef.current) return
+    fileLoadedRef.current = file
+    editor.modules.importModules(file)
+  }, [file, editor.modules])
+
+  return (
+    <Workspace
+      materialPreview={
+        gpuBackend === 'webgpu' ? (
+          <MaterialPreviewWebGpu geometry={modelName} viewport={gpuViewport} />
+        ) : (
+          <MaterialPreview
+            geometry={modelName}
+            maps={maps}
+            canvasTextureFlipY={true}
+          />
+        )
+      }
+      texturePreview={<TextureViewer canvas={preview} gpuTexture={previewGpuTexture} />}
+      editor={editor.view}
+    />
+  )
+}
+
 function App() {
   const [openAbout, setOpenAbout] = useState(false)
-  const [textureSize, setTextureSize] = useState(legacyStore.textureSize)
-  const [modelName, setModelName] = useState('cube')
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
+  const clearPreviewsRef = useRef<() => void>(() => undefined)
+  const schedulePipelineRef = useRef<(dirtyNodeId?: string) => void>(() => undefined)
+  const onSchedulePipelineReady = useCallback((schedule: (dirtyNodeId?: string) => void) => {
+    schedulePipelineRef.current = schedule
+  }, [])
+  const [textureSize, setTextureSize] = useState(getAuthoringTextureSize)
+  const onTextureSizeChange = useCallback((size: number) => {
+    setTextureSize(size)
+    setAuthoringTextureSize(size)
+    pipelineSession.resetForTextureSizeChange()
+    schedulePipelineRef.current()
+  }, [])
+  const [modelName, setModelName] = useState<ModelName>('cube')
+  const [gpuBackend, setGpuBackend] = useState<GpuBackendKind>(readStoredGpuBackend)
   const [tour] = useState(new Tour())
   const [open, file] = useProjectPicker()
   const [save] = useProjectSaver('project.json')
   const [saveTextures] = useMapsSaver('allmatter_[name].png')
-
-  useEffect(() => {
-    legacyStore.textureSize = textureSize
-    editor.process()
-  }, [textureSize])
-
+  const [messageApi, contextHolder] = message.useMessage()
   const [maps, setMaps] = useState<Record<string, any>>({})
-  const [preview, setPreview] = useState(document.createElement('canvas'))
-  const editor = useEditor({ changePreview: setPreview, changeMaterial: setMaps })
+  const modulesRef = useRef<ModulesApi | null>(null)
 
-  useEffect(() => {
-    if (file) editor.modules.importModules(file)
-  }, [file])
+  const log = useCallback<EditorLog>((text, type) => {
+    if (type === 'error') messageApi.error(text)
+  }, [messageApi])
+
+  const openBuiltinTemplate = useCallback(async (template: BuiltinTemplate) => {
+    if (!modulesRef.current) {
+      messageApi.warning('Editor is not ready yet')
+      return
+    }
+    clearStoredWorkspace()
+    setMaps({})
+    try {
+      await modulesRef.current.importModules(template.modules)
+    } catch (err) {
+      console.error('[template] import failed', err)
+      messageApi.error('Failed to load template')
+    }
+  }, [messageApi])
+
+  const requestGpuBackend = (next: GpuBackendKind) => {
+    if (next === gpuBackend) return
+    if (next === 'webgpu' && !isWebGpuAvailable()) {
+      messageApi.error('WebGPU is not available in this browser')
+      return
+    }
+    writeStoredGpuBackend(next)
+    setGpuBackend(next)
+    setMaps({})
+  }
 
   const items: MenuProps['items'] = [
     {
@@ -56,7 +214,10 @@ function App() {
           label: 'New',
           key: 'new',
           onClick() {
-            editor.modules.clear()
+            void modulesRef.current?.clear()
+            clearStoredWorkspace()
+            pipelineSession.resetForProjectImport()
+            clearPreviewsRef.current()
           }
         },
         {
@@ -67,17 +228,37 @@ function App() {
           }
         },
         {
+          label: 'Open from template',
+          key: 'open-template',
+          onClick() {
+            setTemplatePickerOpen(true)
+          }
+        },
+        {
           label: 'Save',
           key: 'save',
           onClick() {
-            save(editor.modules.list)
+            if (modulesRef.current) save(modulesRef.current.list)
           }
         },
         {
           label: 'Export maps',
           key: 'export maps',
-          onClick() {
-            saveTextures(maps)
+          onClick: () => {
+            void (async () => {
+              try {
+                if (gpuBackend === 'webgpu') {
+                  const size = authoringReadbackSize(getAuthoringTextureSize());
+                  const exportMaps = await exportMaterialMapsAsCanvases(size, size);
+                  saveTextures(exportMaps);
+                  return;
+                }
+                saveTextures(maps);
+              } catch (err) {
+                console.error('[export maps] failed', err);
+                messageApi.error('Failed to export maps');
+              }
+            })();
           }
         },
       ]
@@ -89,24 +270,29 @@ function App() {
         {
           label: (
             <InteractiveMenuItem label="Texture size">
-              <TextureSize min={8} max={12} onChange={setTextureSize} />
+              <TextureSize min={8} max={12} value={textureSize} onChange={onTextureSizeChange} />
             </InteractiveMenuItem>
           ),
-          style: {
-            height: 'auto',
-          },
+          style: { height: 'auto' },
           key: 'texture-size'
         },
         {
           label: (
             <InteractiveMenuItem label="3D model">
-              <Model onChange={setModelName} />
+              <Model value={modelName} onChange={setModelName} />
             </InteractiveMenuItem>
           ),
-          style: {
-            height: 'auto',
-          },
+          style: { height: 'auto' },
           key: '3d-model'
+        },
+        {
+          label: (
+            <InteractiveMenuItem label="GPU API">
+              <GpuBackend value={gpuBackend} onChange={requestGpuBackend} />
+            </InteractiveMenuItem>
+          ),
+          style: { height: 'auto' },
+          key: 'gpu-api'
         }
       ]
     },
@@ -134,17 +320,29 @@ function App() {
 
   return (
     <Layout style={{ display: 'flex', height: '100vh' }}>
+      {contextHolder}
       <Header
         menu={<Menu mode="horizontal" items={items} data-tour="menu" />}
       />
       <Content>
-        <Workspace
-          materialPreview={<MaterialPreview geometry={modelName} maps={maps} />}
-          texturePreview={<TextureViewer canvas={preview} />}
-          editor={editor.view}
+        <EditorSession
+          key={gpuBackend}
+          gpuBackend={gpuBackend}
+          modelName={modelName}
+          onSchedulePipelineReady={onSchedulePipelineReady}
+          clearPreviewsRef={clearPreviewsRef}
+          file={file}
+          onMaps={setMaps}
+          log={log}
+          modulesRef={modulesRef}
         />
       </Content>
       <About open={openAbout} hide={() => setOpenAbout(false)} />
+      <TemplatePickerModal
+        open={templatePickerOpen}
+        onClose={() => setTemplatePickerOpen(false)}
+        onSelect={openBuiltinTemplate}
+      />
     </Layout>
   )
 }

@@ -2,7 +2,7 @@ import { ClassicPreset } from 'rete';
 import { CommonTexture } from '../../common/components/texture'
 import Utils from '../../utils';
 import sockets from '../../sockets';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     size: number
@@ -20,7 +20,7 @@ export class Circle extends CommonTexture {
         this.allocation = ['Generator'];
 
         const inp = new ClassicPreset.Input(sockets.num, 'Size');
-        const ctrl = new ClassicPreset.InputControl('number', { initial: data.size, change: di.process })
+        const ctrl = new ClassicPreset.InputControl('number', { initial: data.size, change: () => di.process(this.id) })
 
         inp.addControl(ctrl);
 
@@ -37,7 +37,7 @@ export class Circle extends CommonTexture {
 
         result.drawCircle(size);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result, this.id);
 
         this.updatePreview(image);
 

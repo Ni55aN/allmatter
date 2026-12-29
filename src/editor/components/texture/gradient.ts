@@ -2,7 +2,7 @@ import { ClassicPreset } from 'rete';
 import { CommonTexture } from '../../common/components/texture';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 export class Gradient extends CommonTexture implements DataflowNode {
     allocation: string[]

@@ -3,7 +3,7 @@ import { CommonTexture } from '../../common/components/texture';
 import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     x: number
@@ -27,9 +27,9 @@ export class Transform extends CommonTexture implements DataflowNode {
         const inpY = new ClassicPreset.Input(sockets.num, 'Translate Y');
         const inputRepeat = new ClassicPreset.Input(sockets.num, 'Repeat');
 
-        inpX.addControl(new ClassicPreset.InputControl('number', { initial: data.x, change: di.process }));
-        inpY.addControl(new ClassicPreset.InputControl('number', { initial: data.y, change: di.process }));
-        inputRepeat.addControl(new ClassicPreset.InputControl('number', { initial: data.repeat, change: di.process }));
+        inpX.addControl(new ClassicPreset.InputControl('number', { initial: data.x, change: () => di.process(this.id) }));
+        inpY.addControl(new ClassicPreset.InputControl('number', { initial: data.y, change: () => di.process(this.id) }));
+        inputRepeat.addControl(new ClassicPreset.InputControl('number', { initial: data.repeat, change: () => di.process(this.id) }));
 
         this.addInput('image', inp)
         this.addInput('x', inpX)
@@ -42,7 +42,7 @@ export class Transform extends CommonTexture implements DataflowNode {
         const yControl = (this.inputs['y']?.control as ClassicPreset.InputControl<'number'>).value
         const repeatControl = (this.inputs['repeat']?.control as ClassicPreset.InputControl<'number'>).value
 
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
         const x = inputs['x'] && typeof inputs['x'][0] === 'number'
@@ -59,7 +59,7 @@ export class Transform extends CommonTexture implements DataflowNode {
 
         result.transform(texture, x, y, repeat);
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result, this.id);
 
         this.updatePreview(image);
 

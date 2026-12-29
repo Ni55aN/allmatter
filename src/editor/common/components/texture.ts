@@ -1,7 +1,9 @@
 import { ClassicPreset } from 'rete';
+import type { GpuTexture } from '../../../gpu/texture-gateway';
 import sockets from '../../sockets';
 import { Preview } from '../../controls/preview';
-import { DiContainer } from '../../index';
+import Utils from '../../utils';
+import type { DiContainer } from '../../di-container';
 
 export class CommonTexture extends ClassicPreset.Node {
 
@@ -15,9 +17,9 @@ export class CommonTexture extends ClassicPreset.Node {
         this.addOutput('image', out);
     }
 
-    updatePreview(texture: WebGLTexture) {
-        if (!(texture instanceof WebGLTexture))
-            throw new Error('Need Canvas instance');
+    updatePreview(texture: GpuTexture) {
+        if (!Utils.isTexture(texture))
+            throw new Error('Expected GPU texture handle');
 
         (this.controls['preview'] as Preview).setTexture(texture)
     }

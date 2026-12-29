@@ -5,7 +5,7 @@ import Color from 'color';
 import { ColorPicker } from '../../controls/color-picker'
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 
 type Data = {
@@ -28,7 +28,7 @@ export class InputColor extends ClassicPreset.Node implements DataflowNode {
 
         const out = new ClassicPreset.Output(sockets.color, 'Color');
         const ctrl = new ClassicPreset.InputControl('text', { initial: data.name })
-        const ctrl2 = new ColorPicker(data.defaultColor, di.process);
+        const ctrl2 = new ColorPicker(data.defaultColor, () => di.process(this.id));
 
         this.addOutput('output', out)
         this.addControl('name', ctrl)

@@ -1,45 +1,89 @@
-import { useEffect, useRef } from 'react'
-import { Preview } from './preview'
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore
-import * as Texturity from 'texturity.js';
-import { legacyStore } from '../../store';
+import { useEffect, useRef } from 'react';
+import { Preview } from './preview';
+import {
+  NODE_PREVIEW_DISPLAY_CSS_PX,
+  nodePreviewReadbackSize
+} from '../../gpu/preview-readback-size';
+import {
+  registerPreviewHost,
+  releaseOffscreenPreviewHost,
+  scheduleOffPassPreviewPresent,
+  unregisterPreviewHost
+} from '../../gpu/preview-host-registry';
+import { readTextureToCanvasElementReadback } from '../../gpu/readback-registry';
+import { textureGateway } from '../../gpu/texture-gateway';
+import { getAuthoringTextureSize } from '../../store';
+import { whenPipelineIdle } from '../pipeline-idle';
 
 export function PreviewUI(props: { data: Preview }) {
-    const width = 140
-    const height = 140
-    const ref = useRef<HTMLDivElement>(null)
+  const width = NODE_PREVIEW_DISPLAY_CSS_PX;
+  const height = NODE_PREVIEW_DISPLAY_CSS_PX;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-    function texture2canvas(texture: WebGLTexture, w: number, h: number): HTMLCanvasElement {
-        const c = new Texturity.Canvas(w, h);
+  useEffect(() => {
+    const preview = props.data;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-        c.drawTexture(texture, 0, 0, w, h);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const nextVisible = Boolean(entries[0]?.isIntersecting);
+        if (nextVisible) {
+          const becameVisible = host.visible !== true;
+          host.visible = true;
+          if (becameVisible && host.control.texture && host.needsPresent) {
+            void whenPipelineIdle().then(() => {
+              scheduleOffPassPreviewPresent();
+            });
+          }
+        } else {
+          releaseOffscreenPreviewHost(host);
+        }
+      },
+      { root: null, threshold: 0.05 }
+    );
+    const host = registerPreviewHost(preview, canvas, (next, prev) => {
+      canvasRef.current = next;
+      observer.unobserve(prev);
+      observer.observe(next);
+    });
+    observer.observe(canvas);
 
-        return c.toCanvas(w, h)
-    }
-    useEffect(() => {
-        if (!props.data.texture) return
-        if (!ref.current) return
-        const size = legacyStore.textureSize
-        const canvas = texture2canvas(props.data.texture, size, size)
-        canvas.style.width = '100%'
-        ref.current.innerHTML = ''
-        ref.current.appendChild(canvas)
-    }, [props.data.texture, ref.current])
+    return () => {
+      observer.disconnect();
+      unregisterPreviewHost(preview.id);
+    };
+  }, [props.data]);
 
-
-    return (
-        <div
-            ref={ref}
-            style={{ width: `${width}px`, height: `${height}px` }}
-            onPointerDown={e => {
-                e.stopPropagation()
-                const canvas = props.data.texture
-                    ? texture2canvas(props.data.texture, legacyStore.textureSize, legacyStore.textureSize)
-                    : document.createElement('canvas')
-
-                props.data.onClick({ canvas })
-            }}
-        ></div>
-    )
+  return (
+    <div
+      style={{ width: `${width}px`, height: `${height}px` }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        const canvas = canvasRef.current;
+        const texture = props.data.texture;
+        if (!texture) {
+          props.data.onClick({ canvas: document.createElement('canvas'), texture: null });
+          return;
+        }
+        if (textureGateway.getBackendKind() === 'webgpu' && canvas) {
+          props.data.onClick({ canvas, texture });
+          return;
+        }
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+          props.data.onClick({ canvas, texture });
+          return;
+        }
+        const size = nodePreviewReadbackSize(getAuthoringTextureSize());
+        readTextureToCanvasElementReadback(texture, size, size)
+          .then((readbackCanvas) => props.data.onClick({ canvas: readbackCanvas, texture }))
+          .catch((err) => console.error('[PreviewUI] texture click canvas failed', err));
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        style={{ width: '100%', height: '100%', display: 'block' }}
+      />
+    </div>
+  );
 }

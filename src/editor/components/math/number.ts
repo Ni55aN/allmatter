@@ -1,5 +1,6 @@
 import { ClassicPreset } from 'rete';
-import { DiContainer, socket } from '../../index';
+import type { DiContainer } from '../../di-container';
+import { processSocket as socket } from '../../process-socket';
 
 type Data = {
   value: number
@@ -15,7 +16,7 @@ export class NumberNode extends ClassicPreset.Node {
     super("Number");
     this.addControl(
       "value",
-      new ClassicPreset.InputControl("number", { initial: data.value, change: di.process })
+      new ClassicPreset.InputControl("number", { initial: data.value, change: () => di.process(this.id) })
     );
     this.addOutput("value", new ClassicPreset.Output(socket, "Number"));
   }

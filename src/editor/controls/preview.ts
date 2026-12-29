@@ -1,14 +1,24 @@
 import { ClassicPreset } from 'rete';
+import type { GpuTexture } from '../../gpu/texture-gateway';
+import { markPreviewHostDirty } from '../../gpu/preview-host-registry';
+
+export type PreviewClickPayload = {
+    canvas: HTMLCanvasElement;
+    texture?: GpuTexture | null;
+};
 
 export class Preview extends ClassicPreset.Control {
-    texture: null | WebGLTexture = null
+    texture: null | GpuTexture = null
+    /** Bumped when GPU output changes — Rete control identity is stable. */
+    revision = 0
 
-    constructor(public onUpdate: () => void, public onClick: (texture: { canvas: HTMLCanvasElement }) => void) {
+    constructor(public onUpdate: () => void, public onClick: (texture: PreviewClickPayload) => void) {
         super()
     }
 
-    setTexture(texture: WebGLTexture) {
+    setTexture(texture: GpuTexture) {
         this.texture = texture
-        this.onUpdate()
+        this.revision += 1
+        markPreviewHostDirty(this.id)
     }
 }

@@ -1,17 +1,43 @@
 import { ClassicPreset } from 'rete';
+import { GpuTexture } from '../../../gpu/texture-gateway';
 import Utils from '../../utils';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
+import {
+    mockTextureForSlot,
+    resolveMaterialMaps,
+    resolveMaterialViewportMaps,
+    usesGpuMaterialViewport,
+    type MaterialMapSlot
+} from '../../../gpu/material-maps-state';
+import {
+    recordTexturePipelinePhase,
+    texturePipelineTimingActive
+} from '../../texture-pipeline-timing';
+import { getAuthoringTextureSize } from '../../../store';
+import { authoringReadbackSize } from '../../../gpu/preview-readback-size';
+import { trackMaterialViewportUpdate } from '../../../gpu/material-maps-pending';
+import type { MaterialViewportUpdate } from '../../../gpu/material-viewport';
 
 type Inputs = {
-    diffuse?: WebGLTexture[]
-    normal?: WebGLTexture[]
-    rough?: WebGLTexture[]
-    metal?: WebGLTexture[]
-    emis?: WebGLTexture[]
-    disp?: WebGLTexture[]
-    alpha?: WebGLTexture[]
+    diffuse?: GpuTexture[]
+    normal?: GpuTexture[]
+    rough?: GpuTexture[]
+    metal?: GpuTexture[]
+    emis?: GpuTexture[]
+    disp?: GpuTexture[]
+    alpha?: GpuTexture[]
+}
+
+function pickTexture(inputs: Inputs, key: keyof Inputs, slot: MaterialMapSlot): GpuTexture {
+    const row = inputs[key];
+    if (!row) return mockTextureForSlot(slot);
+    let candidate: unknown = row;
+    if (Array.isArray(candidate)) candidate = candidate[0];
+    if (Array.isArray(candidate)) candidate = candidate[0];
+    if (Utils.isTexture(candidate)) return candidate;
+    return mockTextureForSlot(slot);
 }
 
 export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
@@ -42,38 +68,47 @@ export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
         this.addInput('alpha', inp7);
     }
 
-    data(inputs: Inputs) {
-        const diffuse = inputs['diffuse'] && inputs['diffuse'][0] instanceof WebGLTexture
-            ? inputs['diffuse'][0]
-            : Utils.createMockTexture('');
-        const normal = inputs['normal'] && inputs['normal'][0] instanceof WebGLTexture
-            ? inputs['normal'][0]
-            : Utils.createMockTexture('normal');
-        const roughness = inputs['rough'] && inputs['rough'][0] instanceof WebGLTexture
-            ? inputs['rough'][0]
-            : Utils.createMockTexture('');
-        const metalness = inputs['metal'] && inputs['metal'][0] instanceof WebGLTexture
-            ? inputs['metal'][0]
-            : Utils.createMockTexture('');
-        const emissive = inputs['emis'] && inputs['emis'][0] instanceof WebGLTexture
-            ? inputs['emis'][0]
-            : Utils.createMockTexture('');
-        const displacement = inputs['disp'] && inputs['disp'][0] instanceof WebGLTexture
-            ? inputs['disp'][0]
-            : Utils.createMockTexture('');
-        const alpha = inputs['alpha'] && inputs['alpha'][0] instanceof WebGLTexture
-            ? inputs['alpha'][0]
-            : Utils.createMockTexture('white');
+    async data(inputs: Inputs) {
+        const slots: { slot: MaterialMapSlot; texture: GpuTexture }[] = [
+            { slot: 'diffuse', texture: pickTexture(inputs, 'diffuse', 'diffuse') },
+            { slot: 'normal', texture: pickTexture(inputs, 'normal', 'normal') },
+            { slot: 'roughness', texture: pickTexture(inputs, 'rough', 'roughness') },
+            { slot: 'metalness', texture: pickTexture(inputs, 'metal', 'metalness') },
+            { slot: 'emissive', texture: pickTexture(inputs, 'emis', 'emissive') },
+            { slot: 'displacement', texture: pickTexture(inputs, 'disp', 'displacement') },
+            { slot: 'alpha', texture: pickTexture(inputs, 'alpha', 'alpha') }
+        ];
 
-        this.di.updateMaterial({
-            diffuse: Utils.textureToCanvas(diffuse),
-            normal: Utils.textureToCanvas(normal),
-            roughness: Utils.textureToCanvas(roughness),
-            metalness: Utils.textureToCanvas(metalness),
-            emissive: Utils.textureToCanvas(emissive),
-            displacement: Utils.textureToCanvas(displacement),
-            alpha: Utils.textureToCanvas(alpha)
-        });
+        try {
+            const readbackStart = texturePipelineTimingActive() ? performance.now() : 0;
+            const readback = authoringReadbackSize(getAuthoringTextureSize());
+            const slotRows = slots.map(({ slot, texture }) => ({ slot, texture }));
+
+            const emitViewport = (viewport: MaterialViewportUpdate) => {
+                if (texturePipelineTimingActive()) {
+                    recordTexturePipelinePhase('outputReadback', performance.now() - readbackStart);
+                    const uiStart = performance.now();
+                    this.di.updateMaterial(viewport);
+                    recordTexturePipelinePhase('updateMaterial', performance.now() - uiStart);
+                } else {
+                    this.di.updateMaterial(viewport);
+                }
+                return viewport;
+            };
+
+            const viewportPromise = usesGpuMaterialViewport()
+                ? resolveMaterialViewportMaps(slotRows, readback, readback).then(emitViewport)
+                : resolveMaterialMaps(slotRows, readback, readback).then((maps) =>
+                      emitViewport({ mode: 'canvas', maps })
+                  );
+
+            trackMaterialViewportUpdate(viewportPromise);
+            viewportPromise.catch((err) =>
+                console.error('[Output material] material viewport failed', err)
+            );
+        } catch (err) {
+            console.error('[Output material] setup failed', err);
+        }
 
         return {}
     }

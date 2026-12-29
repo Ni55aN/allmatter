@@ -1,13 +1,18 @@
-/* eslint-disable @typescript-eslint/ban-ts-comment */
-import { useCallback, useEffect, useRef } from 'react';
+import { debounce } from '../utils/debounce';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import styled from 'styled-components';
-// @ts-ignore
-import * as Texturity from 'texturity.js';
-import { useRete } from 'rete-react-render-plugin';
-import guideEditor from '../assets/projects/guide.json'
-import { useModules } from './Modules';
+import { useRete } from 'rete-react-plugin';
+import { getDefaultBuiltinTemplate } from '../projects/builtin-templates';
+import {
+  readStoredWorkspace,
+  writeStoredWorkspace
+} from '../project-workspace-storage';
+import { pipelineSession } from '../gpu/pipeline-session';
+import { ModulesApi, useModules } from './Modules';
 import { createEditor } from '../editor';
-import { message } from 'antd';
+import type { GpuBackendKind, GpuTexture } from '../gpu/types';
+import type { MaterialMaps } from '../gpu/material-maps-state';
+import type { MaterialViewportUpdate } from '../gpu/material-viewport';
 
 const Container = styled.div`
   width: 100%;
@@ -28,55 +33,114 @@ const EditorContainer = styled.div`
   }
 `
 
-export function useEditor({ changePreview, changeMaterial }: { changePreview: (canvas: HTMLCanvasElement) => void, changeMaterial: (maps: Record<string, any>) => void }) {
-  const [messageApi, contextHolder] = message.useMessage();
-  const create = useCallback((container: HTMLElement) => createEditor(
-    container,
-    () => modules.list,
-    changeMaterial,
-    texture => {
-      if (changePreviewRef.current) changePreviewRef.current(texture.canvas)
-    },
-    (text, type) => messageApi[type](text)
-  ), [changeMaterial, messageApi])
-  const [container, editor] = useRete(create)
+export type EditorLog = (text: string, type: 'info' | 'error') => void
 
-  const modules = useModules({
+export function useEditor({
+  gpuBackend,
+  changePreview,
+  changeMaterial,
+  log
+}: {
+  gpuBackend: GpuBackendKind
+  changePreview: (canvas: HTMLCanvasElement, texture?: GpuTexture | null) => void
+  changeMaterial: (update: MaterialViewportUpdate) => void
+  log: EditorLog
+}) {
+  const logRef = useRef(log)
+  logRef.current = log
+
+  const modulesRef = useRef<ModulesApi | null>(null)
+  const editorRef = useRef<Awaited<ReturnType<typeof createEditor>> | null>(null)
+
+  const persistWorkspace = useMemo(
+    () =>
+      debounce(() => {
+        const snap = modulesRef.current?.snapshot();
+        if (snap) writeStoredWorkspace(snap);
+      }, 800),
+    []
+  );
+
+  const changeMaterialRef = useRef(changeMaterial)
+  changeMaterialRef.current = changeMaterial
+
+  const { api: modules, view: modulesView } = useModules({
+    onWorkspaceChange: () => persistWorkspace(),
+    onImportStart: () => {
+      changeMaterialRef.current({ mode: 'canvas', maps: {} as MaterialMaps })
+      pipelineSession.resetForProjectImport()
+    },
     async opened() {
+      const editor = editorRef.current
       if (!editor) return
 
       await editor.layout()
       editor.zoomAt()
-      editor.process()
+      await editor.commitPipeline()
     }
   })
-  const changePreviewRef = useRef<(canvas: HTMLCanvasElement) => void>()
+  modulesRef.current = modules
+
+  const create = useCallback((container: HTMLElement) => createEditor(
+    container,
+    () => modulesRef.current?.list ?? {},
+    changeMaterial,
+    texture => {
+      if (changePreviewRef.current) {
+        changePreviewRef.current(texture.canvas, texture.texture)
+      }
+    },
+    (text, type) => logRef.current(text, type),
+    gpuBackend,
+    () => persistWorkspace()
+  ), [changeMaterial, gpuBackend, persistWorkspace])
+  const [container, editor] = useRete(create)
+  editorRef.current = editor ?? null
+
+  const changePreviewRef = useRef<(canvas: HTMLCanvasElement, texture?: GpuTexture | null) => void>()
 
   useEffect(() => {
     changePreviewRef.current = changePreview
   }, [changePreview])
-  useEffect(() => {
-    editor?.process()
-  }, [editor])
-
 
   useEffect(() => {
     if (!editor) return
     modules.setDI(editor.di)
-    modules.importModules(guideEditor)
+    const stored = readStoredWorkspace()
+    void modules.importModules(
+      stored ?? getDefaultBuiltinTemplate().modules
+    )
   }, [editor])
 
-  return {
+  useEffect(() => {
+    const flush = () => {
+      persistWorkspace.flush();
+      const snap = modulesRef.current?.snapshot();
+      if (snap && Object.keys(snap).length > 0) {
+        writeStoredWorkspace(snap);
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      persistWorkspace.flush();
+    };
+  }, [persistWorkspace])
+
+  const schedulePipeline = useCallback((dirtyNodeId?: string) => {
+    editor?.schedulePipeline(dirtyNodeId)
+  }, [editor])
+
+  const view = useMemo(() => (
+    <Container>
+      <EditorContainer ref={container} data-tour="node-editor"></EditorContainer>
+      {modulesView}
+    </Container>
+  ), [container, modulesView])
+
+  return useMemo(() => ({
     modules,
-    process() {
-      editor?.process()
-    },
-    view: (
-      <Container>
-        {contextHolder}
-        <EditorContainer ref={container} data-tour="node-editor"></EditorContainer>
-        {modules.view}
-      </Container>
-    )
-  }
+    schedulePipeline,
+    view
+  }), [modules, schedulePipeline, view])
 }

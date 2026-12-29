@@ -14,9 +14,9 @@ export class Multiply extends BinaryMathComponent implements DataflowNode {
     }
 
 
-    data(inputs: any) {
+    async data(inputs: any) {
         return {
-            value: super.calculate(inputs, 'a * b')
+            value: await super.calculate(inputs, 'a * b')
         }
     }
 

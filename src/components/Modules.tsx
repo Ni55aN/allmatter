@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { ModuleItem } from './ModuleItem';
 import { exportEditor, importEditor } from '../editor/import-export';
@@ -16,7 +16,17 @@ const Styles = styled.div`
 
 const initialData = () => ({ nodes: [], connections: [] });
 
-export function useModules({ opened }: { opened: () => void }) {
+export type ModulesApi = ReturnType<typeof useModules>['api']
+
+export function useModules({
+  opened,
+  onWorkspaceChange,
+  onImportStart
+}: {
+  opened: () => void;
+  onWorkspaceChange?: () => void;
+  onImportStart?: () => void;
+}) {
     const [list, setList] = useState<Record<string, any>>({})
     const listRef = useRef<Record<string, any>>({})
     const diRef = useRef<DiContainer>()
@@ -28,13 +38,22 @@ export function useModules({ opened }: { opened: () => void }) {
 
         return diRef.current?.editor
     }
-    function sync() {
+    const sync = useCallback(function sync() {
         if (!current.current) return
 
         listRef.current[current.current] = exportEditor(getEditor());
-    }
+    }, [])
 
-    function rename(from: string, to: string) {
+    const snapshot = useCallback(function snapshot() {
+        sync();
+        return { ...listRef.current };
+    }, [sync])
+
+    const notifyWorkspaceChange = useCallback(() => {
+        onWorkspaceChange?.();
+    }, [onWorkspaceChange])
+
+    const rename = useCallback(function rename(from: string, to: string) {
         const item = listRef.current[from];
 
         delete listRef.current[from]
@@ -42,77 +61,102 @@ export function useModules({ opened }: { opened: () => void }) {
 
         if (current.current === from) current.current = to
         setList({ ...listRef.current })
-    }
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
-    async function openModule(name: string) {
+    const openModule = useCallback(async function openModule(name: string) {
         sync()
         current.current = name
 
-        if (!diRef.current) throw new Error('diRef.current')
+        const di = diRef.current;
+        if (!di) throw new Error('diRef.current')
 
-        await diRef.current.editor.clear()
-        await importEditor(diRef.current, listRef.current[name]);
+        await di.editGraph(async () => {
+            await di.editor.clear()
+            await importEditor(di, listRef.current[name])
+        })
         opened()
-    }
+    }, [opened, sync])
 
-    function addModule(name?: string, data?: any) {
+    const addModule = useCallback(function addModule(name?: string, data?: any) {
         name = name || 'module' + Object.keys(listRef.current).length;
         data = data || initialData();
 
         listRef.current[name] = data
         setList({ ...listRef.current })
-    }
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
-    function getCurrent() {
+    const getCurrent = useCallback(function getCurrent() {
         if (!current.current) return null
         return listRef.current[current.current];
-    }
+    }, [])
 
-    async function clear() {
+    const clear = useCallback(async function clear() {
         Object.keys(listRef.current).map(name => delete listRef.current[name])
 
         current.current = null
 
         await getEditor().clear()
-        setList(listRef.current)
-    }
+        setList({})
+        notifyWorkspaceChange()
+    }, [notifyWorkspaceChange])
 
-    return {
+    const setDI = useCallback((di: DiContainer) => {
+        diRef.current = di
+    }, [])
+
+    const importModules = useCallback(async function importModules(target: Record<string, any>) {
+        if (!diRef.current) throw new Error('diRef.current')
+
+        onImportStart?.()
+        const first = Object.keys(target)[0]
+
+        await diRef.current.editGraph(async () => {
+            Object.keys(listRef.current).forEach((name) => delete listRef.current[name])
+            current.current = null
+            await getEditor().clear()
+            Object.entries(target).forEach(([name, data]) => {
+                listRef.current[name] = data
+            })
+            setList({ ...listRef.current })
+        })
+
+        if (first) await openModule(first)
+        notifyWorkspaceChange()
+    }, [openModule, notifyWorkspaceChange, onImportStart])
+
+    const api = useMemo(() => ({
         get list() {
-            return listRef.current
+            sync();
+            return listRef.current;
         },
-        setDI(di: DiContainer) {
-            diRef.current = di
-        },
+        setDI,
         addModule,
         rename,
         openModule,
         sync,
+        snapshot,
         getCurrent,
         clear,
-        async importModules(target: Record<string, any>) {
-            await clear();
+        importModules
+    }), [setDI, addModule, rename, openModule, sync, snapshot, getCurrent, clear, importModules])
 
-            Object.entries(target).map(([name, data]) => {
-                addModule(name, data)
-            });
+    const view = useMemo(() => (
+        <Styles>
+            {sorted.map(name => (
+                <ModuleItem
+                    key={name}
+                    name={name}
+                    rename={args => rename(args.from, args.to)}
+                    select={name => openModule(name)}
+                >
+                    {name}
+                </ModuleItem>
+            ))}
+            <Button onClick={() => addModule()} size='small'>+</Button>
+        </Styles>
+    ), [sorted, rename, openModule, addModule])
 
-            await openModule(Object.keys(target)[0]);
-        },
-        view: (
-            <Styles>
-                {sorted.map(name => (
-                    <ModuleItem
-                        key={name}
-                        name={name}
-                        rename={args => rename(args.from, args.to)}
-                        select={name => openModule(name)}
-                    >
-                        {name}
-                    </ModuleItem>
-                ))}
-                <Button onClick={() => addModule()} size='small'>+</Button>
-            </Styles>
-        )
-    }
+    return { api, view }
 }

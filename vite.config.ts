@@ -1,8 +1,14 @@
+/// <reference types="vitest/config" />
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const repoRoot = path.dirname(fileURLToPath(import.meta.url))
+/** One Three build for core + addons so WebGPU renderer and OBJ loaders share classes. */
+const threeEntry = path.resolve(repoRoot, 'node_modules/three/build/three.webgpu.js')
 import { VitePluginRadar } from 'vite-plugin-radar'
 import htmlConfig from 'vite-plugin-html-config'
-// import { join } from 'path'
 
 const seo = {
   title: 'Allmatter - 3D Material authoring tool powered by Rete.js',
@@ -41,9 +47,35 @@ export default defineConfig({
     })
   ],
   resolve: {
+    dedupe: ['three'],
     alias: {
-      // 'texturity.js': join(__dirname, './texturity.js/src/index.js'),
-      vue: 'vue/dist/vue.esm.js'
+      vue: 'vue/dist/vue.esm.js',
+      'three/webgpu': threeEntry
     }
   },
+  optimizeDeps: {
+    include: ['three', 'three/webgpu'],
+    exclude: ['texturity.js', 'texturity.js/webgpu']
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/three/')) return 'vendor-three';
+          if (id.includes('/antd/') || id.includes('/@ant-design/') || id.includes('/rc-')) {
+            return 'vendor-antd';
+          }
+          if (id.includes('/rete')) return 'vendor-rete';
+          return undefined;
+        }
+      }
+    }
+  },
+  test: {
+    environment: 'happy-dom',
+    include: ['tests/unit/**/*.test.ts'],
+    setupFiles: ['tests/unit/setup.ts'],
+    typecheck: { tsconfig: 'tsconfig.vitest.json' }
+  }
 })

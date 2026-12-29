@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { ColorPicker } from './color-picker';
-import { Drag } from 'rete-react-render-plugin';
+import { Drag } from 'rete-react-plugin';
 import styled from 'styled-components';
 
 const Input = styled.input<{ styles?: (props: any) => any }>`

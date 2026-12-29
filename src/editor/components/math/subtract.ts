@@ -13,9 +13,9 @@ export class Subtract extends BinaryMathComponent implements DataflowNode {
         this.allocation = ['Math'];
     }
 
-    data(inputs: any) {
+    async data(inputs: any) {
         return {
-            value: super.calculate(inputs, 'a - b')
+            value: await super.calculate(inputs, 'a - b')
         }
     }
 

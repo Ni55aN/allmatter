@@ -2,7 +2,7 @@ import { ClassicPreset } from 'rete';
 // import FieldControl from '../../controls/field';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     name: string
@@ -23,8 +23,8 @@ export class InputNumber extends ClassicPreset.Node implements DataflowNode {
         this.allocation = ['Input'];
 
         const out = new ClassicPreset.Output(sockets.num, 'Number');
-        const outputControl = new ClassicPreset.InputControl('number', { initial: data.number, change: di.process })
-        const nameControl = new ClassicPreset.InputControl('text', { initial: data.name, change: di.process })
+        const outputControl = new ClassicPreset.InputControl('number', { initial: data.number, change: () => di.process(this.id) })
+        const nameControl = new ClassicPreset.InputControl('text', { initial: data.name, change: () => di.process(this.id) })
 
 
         this.addControl('output', outputControl)

@@ -1,7 +1,7 @@
 import { ClassicPreset } from 'rete';
 import sockets from '../../sockets';
 import { DataflowNode } from 'rete-engine';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     name: string
@@ -21,7 +21,7 @@ export class InputCurve extends ClassicPreset.Node implements DataflowNode {
         this.allocation = ['Input'];
 
         const out = new ClassicPreset.Output(sockets.curve, 'Curve');
-        const ctrl = new ClassicPreset.InputControl('text', { initial: data.name, change: di.process });
+        const ctrl = new ClassicPreset.InputControl('text', { initial: data.name, change: () => di.process(this.id) });
 
         this.addOutput('output', out)
         this.addControl('name', ctrl)

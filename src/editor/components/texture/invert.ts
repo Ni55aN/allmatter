@@ -3,7 +3,7 @@ import { DataflowNode } from 'rete-engine';
 import { CommonTexture } from '../../common/components/texture';
 import Utils from '../../utils';
 import sockets from '../../sockets';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 export class Invert extends CommonTexture implements DataflowNode {
     allocation: string[]
@@ -21,8 +21,8 @@ export class Invert extends CommonTexture implements DataflowNode {
         this.addInput('image', inp);
     }
 
-    data(inputs: any) {
-        const texture = inputs['image'] && inputs['image'][0] instanceof WebGLTexture
+    async data(inputs: any) {
+        const texture = inputs['image'] && Utils.isTexture(inputs['image'][0])
             ? inputs['image'][0]
             : Utils.createMockTexture('');
 
@@ -30,7 +30,7 @@ export class Invert extends CommonTexture implements DataflowNode {
 
         result.blend(texture, 1, 'b - a');
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result, this.id);
 
         this.updatePreview(image);
 

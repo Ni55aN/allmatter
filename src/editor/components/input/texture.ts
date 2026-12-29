@@ -1,7 +1,7 @@
 import { ClassicPreset } from 'rete';
 import { DataflowNode } from 'rete-engine';
 import { CommonTexture } from '../../common/components/texture'
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 type Data = {
     name: string

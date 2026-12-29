@@ -2,7 +2,7 @@ import { ClassicPreset } from 'rete';
 import { CommonTexture } from '../../common/components/texture';
 import Utils from '../../utils';
 import sockets from '../../sockets';
-import { DiContainer } from '../../index';
+import type { DiContainer } from '../../di-container';
 
 export class Noise extends CommonTexture {
     allocation: string[]
@@ -16,7 +16,7 @@ export class Noise extends CommonTexture {
         this.allocation = ['Generator'];
 
         const inp = new ClassicPreset.Input(sockets.num, 'Level');
-        const ctrl = new ClassicPreset.InputControl('number', { initial: 1, change: di.process })
+        const ctrl = new ClassicPreset.InputControl('number', { initial: 1, change: () => di.process(this.id) })
 
         inp.addControl(ctrl);
 
@@ -32,7 +32,7 @@ export class Noise extends CommonTexture {
 
         result.noise();
 
-        const image = result.toTexture();
+        const image = await Utils.canvasToGpuTexture(result, this.id);
 
         this.updatePreview(image);
 
