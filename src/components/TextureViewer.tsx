@@ -3,6 +3,14 @@ import styled from 'styled-components'
 import type { GpuTexture } from '../gpu/types';
 import { textureGateway } from '../gpu/texture-gateway';
 
+function extractPointerCoords(e: MouseEvent | TouchEvent): [number, number] {
+  if (typeof TouchEvent !== 'undefined' && e instanceof TouchEvent && e.touches[0]) {
+    return [e.touches[0].clientX, e.touches[0].clientY];
+  }
+  const me = e as MouseEvent;
+  return [me.clientX, me.clientY];
+}
+
 export class TexturePreview {
   scale = 1
   position: [number, number] = [0, 0];
@@ -61,11 +69,7 @@ export class TexturePreview {
   }
 
   extractCoords(e: MouseEvent | TouchEvent): [number, number] {
-    if (e instanceof TouchEvent && e.touches[0]) {
-      return [e.touches[0].clientX, e.touches[0].clientY]
-    }
-    const me = e as MouseEvent;
-    return [me.clientX, me.clientY]
+    return extractPointerCoords(e);
   }
 
   handleDown(e: MouseEvent | TouchEvent) {
@@ -139,17 +143,39 @@ export function TextureViewer({
   const ref = useRef<HTMLDivElement>(null)
   const preview = useRef<TexturePreview>()
   const webgpuCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const gpuTextureRef = useRef<GpuTexture | null | undefined>(gpuTexture)
+  const canvasRef = useRef<HTMLCanvasElement>(canvas)
+  gpuTextureRef.current = gpuTexture
+  canvasRef.current = canvas
+  const panZoomRef = useRef<{ scale: number; x: number; y: number; mouse: null | [number, number] }>({
+    scale: 1,
+    x: 0,
+    y: 0,
+    mouse: null
+  })
   const isWebGpuDirect = Boolean(
     gpuTexture &&
     textureGateway.getBackendKind() === 'webgpu' &&
-    textureGateway.texturesToDisplayCanvases
+    textureGateway.presentRepeatedTexture
   );
 
+  const drawWebGpu = useRef<() => void>(() => undefined)
+
   useEffect(() => {
-    if (!isWebGpuDirect || !gpuTexture || !ref.current) return;
+    if (!isWebGpuDirect || !ref.current) {
+      if (webgpuCanvasRef.current) {
+        textureGateway.unconfigureDisplayCanvas?.(webgpuCanvasRef.current);
+        webgpuCanvasRef.current = null;
+      }
+      drawWebGpu.current = () => undefined;
+      return;
+    }
     const container = ref.current;
     let viewCanvas = webgpuCanvasRef.current;
     if (!viewCanvas || viewCanvas.parentElement !== container) {
+      if (viewCanvas) {
+        textureGateway.unconfigureDisplayCanvas?.(viewCanvas);
+      }
       viewCanvas = document.createElement('canvas');
       viewCanvas.style.width = '100%';
       viewCanvas.style.height = '100%';
@@ -158,27 +184,30 @@ export function TextureViewer({
       container.replaceChildren(viewCanvas);
     }
 
-    const state = { scale: 1, x: 0, y: 0, mouse: null as null | [number, number] };
+    const state = panZoomRef.current;
     const draw = () => {
-      if (!viewCanvas) return;
+      const activeTexture = gpuTextureRef.current;
+      if (!viewCanvas || !activeTexture) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
-      textureGateway.presentRepeatedTexture?.(gpuTexture, viewCanvas, w, h, state.x, state.y, state.scale);
+      textureGateway.presentRepeatedTexture?.(activeTexture, viewCanvas, w, h, state.x, state.y, state.scale);
     };
+    drawWebGpu.current = draw;
 
     const onWheel = (e: WheelEvent) => {
       state.scale = Math.max(0.1, state.scale * (1 + 0.2 * Math.sign(-e.deltaY)));
       draw();
     };
-    const onDown = (e: MouseEvent) => {
-      state.mouse = [e.clientX, e.clientY];
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      state.mouse = extractPointerCoords(e);
     };
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: MouseEvent | TouchEvent) => {
       if (!state.mouse) return;
       e.preventDefault();
-      state.x += e.clientX - state.mouse[0];
-      state.y += e.clientY - state.mouse[1];
-      state.mouse = [e.clientX, e.clientY];
+      const [x, y] = extractPointerCoords(e);
+      state.x += x - state.mouse[0];
+      state.y += y - state.mouse[1];
+      state.mouse = [x, y];
       draw();
     };
     const onUp = () => {
@@ -189,28 +218,39 @@ export function TextureViewer({
     container.addEventListener('mousedown', onDown);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    container.addEventListener('touchstart', onDown, { passive: true });
+    container.addEventListener('touchmove', onMove, { passive: false });
+    container.addEventListener('touchend', onUp);
+    container.addEventListener('touchcancel', onUp);
     window.addEventListener('resize', draw);
     draw();
 
     return () => {
+      state.mouse = null;
+      drawWebGpu.current = () => undefined;
       container.removeEventListener('wheel', onWheel);
       container.removeEventListener('mousedown', onDown);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      container.removeEventListener('touchstart', onDown);
+      container.removeEventListener('touchmove', onMove);
+      container.removeEventListener('touchend', onUp);
+      container.removeEventListener('touchcancel', onUp);
       window.removeEventListener('resize', draw);
     };
-  }, [isWebGpuDirect, gpuTexture]);
+  }, [isWebGpuDirect]);
 
   useEffect(() => {
-    if (isWebGpuDirect) return;
-    preview.current?.update(canvas)
-  }, [canvas, isWebGpuDirect])
+    if (!isWebGpuDirect) return;
+    drawWebGpu.current();
+  }, [isWebGpuDirect, gpuTexture]);
 
   useEffect(() => {
     if (isWebGpuDirect || !ref.current) return
 
     const instance = new TexturePreview(ref.current);
     preview.current = instance;
+    instance.update(canvasRef.current);
     const resize = () => instance.resize()
 
     window.addEventListener('resize', resize);
@@ -220,6 +260,11 @@ export function TextureViewer({
       preview.current = undefined;
     }
   }, [isWebGpuDirect])
+
+  useEffect(() => {
+    if (isWebGpuDirect) return;
+    preview.current?.update(canvas)
+  }, [canvas, isWebGpuDirect])
 
   useEffect(() => {
     return () => {

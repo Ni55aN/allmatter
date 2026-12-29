@@ -4,12 +4,21 @@ import styled from 'styled-components';
 import * as THREE from 'three';
 import { textureGateway } from '../gpu/texture-gateway';
 import {
-  PREVIEW_CUBE_BEVEL_RADIUS,
-  PREVIEW_CUBE_SEGMENTS,
-  PREVIEW_CUBE_SIZE,
-  roundBoxGeometryInPlace
-} from '../gpu/rounded-cube-geometry';
-import { NoColorSpace } from 'three';
+  createBuiltinPreviewGeometry,
+  isPreviewDataMap,
+  PREVIEW_AMBIENT_INTENSITY,
+  PREVIEW_CAMERA_FAR,
+  PREVIEW_CAMERA_FOV,
+  PREVIEW_CAMERA_NEAR,
+  PREVIEW_CAMERA_POS,
+  PREVIEW_DISPLACEMENT_SCALE,
+  PREVIEW_LIGHT_1_POS,
+  PREVIEW_LIGHT_2_POS,
+  PREVIEW_POINT_LIGHT_INTENSITY,
+  previewEnvUrls,
+  SLOT_TO_MAP,
+  type MapMaterialKey
+} from './material-preview/shared';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 
@@ -24,12 +33,16 @@ class MaterialPreviewFacade {
   renderer: THREE.WebGLRenderer
 
   controls: OrbitControls
+  private takeControlListener: ((e: Event) => void) | null = null
+  private disposed = false
+  private geometryLoadSeq = 0
 
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>
 
   constructor(
     private el: HTMLElement,
-    private canvasTextureFlipY: boolean
+    private canvasTextureFlipY: boolean,
+    initialGeometry = 'cube'
   ) {
     this.el = el;
 
@@ -43,20 +56,20 @@ class MaterialPreviewFacade {
 
     this.createLights();
     this.loadEnvMap('envMap/', '.jpg');
-    this.loadGeometry('cube');
+    this.loadGeometry(initialGeometry);
 
     this.resize();
   }
 
   createCamera() {
     const camera = new THREE.PerspectiveCamera(
-      50,
-      this.el.clientWidth / this.el.clientHeight,
-      0.0001,
-      10
+      PREVIEW_CAMERA_FOV,
+      Math.max(1, this.el.clientWidth) / Math.max(1, this.el.clientHeight),
+      PREVIEW_CAMERA_NEAR,
+      PREVIEW_CAMERA_FAR
     );
 
-    camera.position.set(1.2, 1.8, 3.2);
+    camera.position.set(...PREVIEW_CAMERA_POS);
 
     return camera;
   }
@@ -70,58 +83,41 @@ class MaterialPreviewFacade {
 
     this.el.appendChild(r.domElement);
     r.setClearColor(0x000000, 0);
-
-    r.outputColorSpace = THREE.LinearSRGBColorSpace
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    r.outputColorSpace = THREE.LinearSRGBColorSpace;
 
     return r;
   }
 
   createLights() {
-    // Match Three.js r152 legacy lighting from main (no distance decay, PI irradiance factor).
-    const alight = new THREE.AmbientLight(0xffffff, 0.2 * Math.PI);
+    this.scene.add(new THREE.AmbientLight(0xffffff, PREVIEW_AMBIENT_INTENSITY));
 
-    this.scene.add(alight);
-
-    const light = new THREE.PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
-
-    light.position.set(2, 1, 2);
+    const light = new THREE.PointLight(0xffffff, PREVIEW_POINT_LIGHT_INTENSITY, 0, 0);
+    light.position.set(...PREVIEW_LIGHT_1_POS);
     this.scene.add(light);
 
-    const light2 = new THREE.PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
-
-    light2.position.set(-2, 2, -2.5);
+    const light2 = new THREE.PointLight(0xffffff, PREVIEW_POINT_LIGHT_INTENSITY, 0, 0);
+    light2.position.set(...PREVIEW_LIGHT_2_POS);
     this.scene.add(light2);
   }
 
   /** Densely subdivided rounded cube — smooth bevel normals prevent displacement tearing at edges. */
   private applyPreviewGeometry(name: string) {
-    const key = name.toLowerCase();
+    const next = createBuiltinPreviewGeometry(name, THREE.BoxGeometry, THREE.SphereGeometry);
+    if (!next) return false;
     const previous = this.mesh.geometry;
-    if (key === 'cube') {
-      const box = new THREE.BoxGeometry(
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SEGMENTS,
-        PREVIEW_CUBE_SEGMENTS,
-        PREVIEW_CUBE_SEGMENTS
-      );
-      roundBoxGeometryInPlace(box, PREVIEW_CUBE_SIZE, PREVIEW_CUBE_BEVEL_RADIUS);
-      this.mesh.geometry = box;
-    } else if (key === 'sphere') {
-      this.mesh.geometry = new THREE.SphereGeometry(0.95, 96, 96);
-    } else {
-      return false;
-    }
+    this.mesh.geometry = next;
     previous?.dispose();
     this.render();
     return true;
   }
 
   loadGeometry(name: string) {
+    const seq = ++this.geometryLoadSeq;
     if (this.applyPreviewGeometry(name)) return;
 
     new OBJLoader().load(`models/${name.toLowerCase()}.obj`, object => {
+      if (this.disposed || seq !== this.geometryLoadSeq) return;
       const child = object.children[0];
       if (child instanceof THREE.Mesh) {
         const previous = this.mesh.geometry;
@@ -137,16 +133,17 @@ class MaterialPreviewFacade {
       e.stopPropagation();
       this.controls.update();
     };
+    this.takeControlListener = takeControl;
 
     const controls = new OrbitControls(this.camera, this.renderer.domElement);
 
-    controls.addEventListener('change', this.render.bind(this));
+    controls.addEventListener('change', () => this.render());
 
     controls.target = new THREE.Vector3(0, 0, 0);
     controls.update();
 
-    this.el.addEventListener('wheel', takeControl.bind(this));
-    this.el.addEventListener('mousedown', takeControl.bind(this));
+    this.el.addEventListener('wheel', takeControl);
+    this.el.addEventListener('mousedown', takeControl);
 
     return controls;
   }
@@ -168,19 +165,12 @@ class MaterialPreviewFacade {
   }
 
   loadEnvMap(path: string, format: string) {
-    const urls = [
-      path + 'px' + format,
-      path + 'nx' + format,
-      path + 'py' + format,
-      path + 'ny' + format,
-      path + 'pz' + format,
-      path + 'nz' + format
-    ];
-
-    const reflectionmesh = new THREE.CubeTextureLoader().load(urls, () => {
+    const reflectionmesh = new THREE.CubeTextureLoader().load(previewEnvUrls(path, format), () => {
+      if (this.disposed) return;
       this.render();
     });
-    this.scene.environment = reflectionmesh
+    reflectionmesh.colorSpace = THREE.LinearSRGBColorSpace;
+    this.scene.environment = reflectionmesh;
   }
 
   render() {
@@ -190,6 +180,7 @@ class MaterialPreviewFacade {
   resize(w?: number, h?: number) {
     w = typeof w === 'number' ? w : this.el.clientWidth;
     h = typeof h === 'number' ? h : this.el.clientHeight;
+    if (w < 1 || h < 1) return;
 
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -197,26 +188,7 @@ class MaterialPreviewFacade {
     this.render();
   }
 
-  getPreview() {
-    this.resize(256, 256);
-
-    const src = this.renderer.domElement.toDataURL();
-
-    this.resize();
-    return src;
-  }
-
-  updateMap(
-    src: HTMLCanvasElement | undefined,
-    mapName:
-      | 'map'
-      | 'normalMap'
-      | 'roughnessMap'
-      | 'metalnessMap'
-      | 'emissiveMap'
-      | 'displacementMap'
-      | 'alphaMap'
-  ) {
+  updateMap(src: HTMLCanvasElement | undefined, mapName: MapMaterialKey) {
     if (!src || src.width < 1 || src.height < 1) return
     const material = this.mesh.material
     const previous = material[mapName]
@@ -241,7 +213,7 @@ class MaterialPreviewFacade {
         previous.image = src;
         previous.needsUpdate = true;
         if (mapName === 'displacementMap') {
-          material.displacementScale = 0.07;
+          material.displacementScale = PREVIEW_DISPLACEMENT_SCALE;
           material.displacementBias = 0;
         }
         return;
@@ -252,37 +224,22 @@ class MaterialPreviewFacade {
     if (previous instanceof THREE.Texture) {
       previous.dispose()
     }
-    const dataMap =
-      mapName === 'normalMap' ||
-      mapName === 'roughnessMap' ||
-      mapName === 'metalnessMap' ||
-      mapName === 'displacementMap' ||
-      mapName === 'alphaMap';
-    texture.colorSpace = dataMap ? NoColorSpace : THREE.LinearSRGBColorSpace;
+    texture.colorSpace = isPreviewDataMap(mapName) ? THREE.NoColorSpace : THREE.LinearSRGBColorSpace;
     texture.flipY = desiredFlipY;
     texture.anisotropy = 8;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     material[mapName] = texture;
     if (mapName === 'displacementMap') {
-      material.displacementScale = 0.07;
+      material.displacementScale = PREVIEW_DISPLACEMENT_SCALE;
       material.displacementBias = 0;
     }
     this.mesh.material.needsUpdate = true;
   }
 
-  private clearMaterialMaps() {
+  private clearMaterialMaps(shouldRender = true) {
     const material = this.mesh.material;
-    const slots = [
-      'map',
-      'normalMap',
-      'roughnessMap',
-      'metalnessMap',
-      'emissiveMap',
-      'displacementMap',
-      'alphaMap'
-    ] as const;
-    for (const slot of slots) {
+    for (const slot of Object.values(SLOT_TO_MAP)) {
       const previous = material[slot];
       if (previous instanceof THREE.Texture) {
         previous.dispose();
@@ -292,13 +249,13 @@ class MaterialPreviewFacade {
     material.displacementScale = 0;
     material.displacementBias = 0;
     material.needsUpdate = true;
-    this.render();
+    if (shouldRender) this.render();
   }
 
   update(maps: Record<string, HTMLCanvasElement>) {
     const hasDiffuse = Boolean(maps.diffuse && maps.diffuse.width > 0 && maps.diffuse.height > 0);
     if (!hasDiffuse) {
-      this.clearMaterialMaps();
+      this.clearMaterialMaps(true);
       return;
     }
     this.updateMap(maps.diffuse, 'map');
@@ -322,15 +279,23 @@ class MaterialPreviewFacade {
   }
 
   dispose() {
-    this.clearMaterialMaps();
+    this.disposed = true;
+    if (this.takeControlListener) {
+      this.el.removeEventListener('wheel', this.takeControlListener);
+      this.el.removeEventListener('mousedown', this.takeControlListener);
+      this.takeControlListener = null;
+    }
+    this.clearMaterialMaps(false);
     this.controls.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     if (this.scene.environment instanceof THREE.Texture) {
       this.scene.environment.dispose();
+      this.scene.environment = null;
     }
     if (this.scene.background instanceof THREE.Texture) {
       this.scene.background.dispose();
+      this.scene.background = null;
     }
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -348,12 +313,14 @@ export function MaterialPreview({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const preview = useRef<MaterialPreviewFacade>()
+  const geometryRef = useRef(geometry)
+  geometryRef.current = geometry
 
   useEffect(() => {
     if (!ref.current) return
 
     try {
-      preview.current = new MaterialPreviewFacade(ref.current, canvasTextureFlipY);
+      preview.current = new MaterialPreviewFacade(ref.current, canvasTextureFlipY, geometryRef.current);
     } catch (error) {
       console.error('[MaterialPreview] failed to create WebGL preview', error);
       return;
@@ -361,7 +328,10 @@ export function MaterialPreview({
 
     const resize = () => preview.current?.resize()
     window.addEventListener('resize', resize);
+    const ro = new ResizeObserver(resize);
+    ro.observe(ref.current);
     return () => {
+      ro.disconnect();
       window.removeEventListener('resize', resize)
       preview.current?.dispose();
       preview.current = undefined;

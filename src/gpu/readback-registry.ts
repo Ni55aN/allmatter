@@ -2,10 +2,6 @@ import type { GpuTexture } from './types';
 import { resolveTextureReadback } from './types';
 import { textureGateway } from './texture-gateway';
 import { textureHandleId } from './texture-handle-id';
-import {
-  isGpuPresentCoalescing,
-  queueGpuPresentBatch
-} from './pipeline-gpu-present';
 
 type CacheKey = string;
 
@@ -14,7 +10,6 @@ type CacheEntry = {
 };
 
 const cache = new Map<CacheKey, CacheEntry>();
-const presentUiCanvases = new Map<CacheKey, HTMLCanvasElement>();
 
 function makeKey(texture: GpuTexture, width: number, height: number): CacheKey {
   return `${textureHandleId(texture)}|${width}x${height}`;
@@ -25,59 +20,16 @@ function storeCache(texture: GpuTexture, width: number, height: number, canvas: 
   cache.set(key, { promise: Promise.resolve(canvas) });
 }
 
-async function presentGpuTextures(
-  textures: GpuTexture[],
-  width: number,
-  height: number,
-  reuse: Array<HTMLCanvasElement | null | undefined>
-): Promise<HTMLCanvasElement[]> {
-  const presentFn = textureGateway.texturesToDisplayCanvases;
-  if (!presentFn) {
-    throw new Error('WebGPU present path is unavailable on current texture gateway');
-  }
-  const canvases = await presentFn(
-    textures,
-    width,
-    height,
-    reuse,
-    { wait: false }
-  );
-  await textureGateway.waitForGpuPresentation?.();
-  return canvases;
-}
-
-function shouldUseGpuPresentPath(): boolean {
-  return (
-    textureGateway.getBackendKind() === 'webgpu' &&
-    typeof textureGateway.texturesToDisplayCanvases === 'function'
-  );
-}
-
 export function clearReadbackRegistry(): void {
   cache.clear();
-  presentUiCanvases.clear();
 }
 
-/** Full-res UI canvases — WebGPU present (no CPU map); WebGL uses canvas blit + cache. */
+/** Full-res CPU-backed UI canvases with deduplication cache. */
 export async function readTexturesToCanvasElements(
   textures: GpuTexture[],
   width: number,
   height: number
 ): Promise<HTMLCanvasElement[]> {
-  if (shouldUseGpuPresentPath()) {
-    const reuse = textures.map((texture) => presentUiCanvases.get(makeKey(texture, width, height)) ?? null);
-    const canvases = isGpuPresentCoalescing()
-      ? await queueGpuPresentBatch(textures, width, height, reuse)
-      : await presentGpuTextures(textures, width, height, reuse);
-    textures.forEach((texture, index) => {
-      const canvas = canvases[index];
-      if (canvas) {
-        presentUiCanvases.set(makeKey(texture, width, height), canvas);
-      }
-    });
-    return canvases;
-  }
-
   const pending: { index: number; texture: GpuTexture }[] = [];
   const results: HTMLCanvasElement[] = new Array(textures.length);
 
@@ -102,7 +54,6 @@ export async function readTexturesToCanvasElements(
       height
     );
   } else {
-    // WebGL shares one context — parallel textureToCanvas races (black node previews).
     canvases = [];
     for (const row of pending) {
       canvases.push(await readTextureToCanvasElement(row.texture, width, height));
@@ -129,8 +80,8 @@ export async function readTextureToCanvasElementReadback(
   const hit = cache.get(key);
   if (hit) return hit.promise;
 
-  const promise = textureGateway.texturesToCanvasesReadback
-    ? textureGateway.texturesToCanvasesReadback([texture], width, height).then((rows) => {
+  const promise = textureGateway.texturesToCanvases
+    ? textureGateway.texturesToCanvases([texture], width, height).then((rows) => {
         const first = rows[0];
         if (!first) throw new Error('Readback returned no canvas');
         return first;
@@ -145,13 +96,6 @@ export function readTextureToCanvasElement(
   width: number,
   height: number
 ): Promise<HTMLCanvasElement> {
-  if (shouldUseGpuPresentPath()) {
-    return readTexturesToCanvasElements([texture], width, height).then((rows) => {
-      const first = rows[0];
-      if (!first) throw new Error('WebGPU present returned no canvas');
-      return first;
-    });
-  }
   return readTextureToCanvasElementReadback(texture, width, height);
 }
 
@@ -166,14 +110,13 @@ export async function readTexturesToCanvasElementsForMaterialViewport(
 ): Promise<HTMLCanvasElement[]> {
   if (
     textureGateway.getBackendKind() === 'webgpu' &&
-    textureGateway.texturesToCanvasesReadback
+    textureGateway.texturesToCanvases
   ) {
-    return textureGateway.texturesToCanvasesReadback(textures, width, height);
+    return textureGateway.texturesToCanvases(textures, width, height);
   }
   return readTexturesToCanvasElements(textures, width, height);
 }
 
 export function resetReadbackRegistryForTests(): void {
   cache.clear();
-  presentUiCanvases.clear();
 }

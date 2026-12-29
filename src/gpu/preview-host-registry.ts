@@ -1,8 +1,7 @@
 import type { GpuTexture } from './types';
-import { textureGateway } from './texture-gateway';
-import { getAuthoringTextureSize } from '../store';
-import { nodePreviewReadbackSize } from './preview-readback-size';
 import { resolveTextureReadback } from './types';
+import { textureGateway } from './texture-gateway';
+import { nodePreviewReadbackSize } from './preview-readback-size';
 
 export type PreviewHostControl = {
   id: string;
@@ -21,9 +20,14 @@ export type PreviewHost = {
 const hosts = new Map<string, PreviewHost>();
 let microtaskFlushScheduled = false;
 let webglSerialChain: Promise<void> = Promise.resolve();
+let sizeGetter: () => number = () => 512;
 
-/** D12: Cap simultaneous WebGPU preview swapchain VRAM (~double-buffered RGBA8). */
+/** Cap simultaneous WebGPU preview swapchain VRAM (~double-buffered RGBA8). */
 const MAX_PREVIEW_SWAPCHAIN_BYTES = 512 * 1024 * 1024;
+
+export function configurePreviewHostSizeGetter(getter: () => number): void {
+  sizeGetter = getter;
+}
 
 function isCanvasInViewport(canvas: HTMLCanvasElement): boolean {
   const rect = canvas.getBoundingClientRect();
@@ -75,6 +79,7 @@ export function resetPreviewHosts(): void {
       textureGateway.unconfigureDisplayCanvas?.(host.canvas);
       host.configuredWebGpu = false;
     }
+    host.control.texture = null;
     host.needsPresent = true;
     host.lastSize = 0;
   }
@@ -94,7 +99,7 @@ export function scheduleOffPassPreviewPresent(): void {
   microtaskFlushScheduled = true;
   queueMicrotask(() => {
     microtaskFlushScheduled = false;
-    const size = nodePreviewReadbackSize(getAuthoringTextureSize());
+    const size = nodePreviewReadbackSize(sizeGetter());
     void flushDirtyVisiblePreviews(size);
   });
 }
@@ -122,55 +127,68 @@ export async function flushDirtyVisiblePreviews(size: number): Promise<void> {
       1,
       Math.floor(MAX_PREVIEW_SWAPCHAIN_BYTES / Math.max(1, bytesPerSwapchain))
     );
-    const activeCanvases = dirty.slice(0, maxDirectSwapchains);
-    const overflow = dirty.slice(maxDirectSwapchains);
+    // Prefer keeping already-WebGPU-configured canvases in the direct swapchain slice:
+    // a canvas bound to a 'webgpu' context can never return a 2D context for overflow blit.
+    const sortedDirty = [...dirty].sort(
+      (a, b) => Number(b.configuredWebGpu) - Number(a.configuredWebGpu)
+    );
+    const activeCanvases = sortedDirty.slice(0, maxDirectSwapchains);
+    const overflow = sortedDirty.slice(maxDirectSwapchains);
 
     const textures = activeCanvases.map((host) => host.control.texture as GpuTexture);
     const reuse = activeCanvases.map((host) => host.canvas);
     await textureGateway.texturesToDisplayCanvases(textures, size, size, reuse, { wait: false });
     for (const host of activeCanvases) {
+      if (hosts.get(host.control.id) !== host || host.control.texture === null) continue;
       host.configuredWebGpu = true;
       host.needsPresent = false;
       host.lastSize = size;
     }
 
-    // D12: Overflow beyond VRAM swapchain budget uses readback into 2D bitmap without downscaling.
-    if (overflow.length > 0 && textureGateway.texturesToCanvasesReadback) {
-      const overflowTextures = overflow.map((host) => host.control.texture as GpuTexture);
-      const canvases = await textureGateway.texturesToCanvasesReadback(overflowTextures, size, size);
-      overflow.forEach((host, i) => {
-        const src = canvases[i];
-        if (!src) return;
-        const dst = host.canvas;
-        if (dst.width !== size) dst.width = size;
-        if (dst.height !== size) dst.height = size;
-        const ctx = dst.getContext('2d');
-        if (ctx) ctx.drawImage(src, 0, 0);
-        host.needsPresent = false;
-        host.lastSize = size;
-      });
+    if (overflow.length > 0 && textureGateway.texturesToCanvases) {
+      const overflow2d = overflow.filter((host) => !host.configuredWebGpu);
+      if (overflow2d.length > 0) {
+        const overflowTextures = overflow2d.map((host) => host.control.texture as GpuTexture);
+        const canvases = await textureGateway.texturesToCanvases(overflowTextures, size, size);
+        overflow2d.forEach((host, i) => {
+          if (hosts.get(host.control.id) !== host || host.control.texture === null) return;
+          const src = canvases[i];
+          if (!src) return;
+          const dst = host.canvas;
+          if (dst.width !== size) dst.width = size;
+          if (dst.height !== size) dst.height = size;
+          const ctx = dst.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(src, 0, 0);
+          host.needsPresent = false;
+          host.lastSize = size;
+        });
+      }
     }
     return;
   }
 
-  // WebGL2 shares one global GL context: draw directly into host.canvas (zero temp canvas alloc).
-  webglSerialChain = webglSerialChain.then(async () => {
-    for (const host of dirty) {
-      const texture = host.control.texture;
-      if (!texture) continue;
-      const dst = host.canvas;
-      const src = await resolveTextureReadback(
-        textureGateway.textureToCanvas(texture, size, size, dst)
-      );
-      if (src !== dst) {
-        if (dst.width !== src.width) dst.width = src.width;
-        if (dst.height !== src.height) dst.height = src.height;
-        const ctx = dst.getContext('2d');
-        if (ctx) ctx.drawImage(src, 0, 0);
+  webglSerialChain = webglSerialChain
+    .catch(() => undefined)
+    .then(async () => {
+      for (const host of dirty) {
+        if (hosts.get(host.control.id) !== host) continue;
+        const texture = host.control.texture;
+        if (!texture) continue;
+        const dst = host.canvas;
+        const src = await resolveTextureReadback(
+          textureGateway.textureToCanvas(texture, size, size, dst)
+        );
+        if (hosts.get(host.control.id) !== host || host.control.texture !== texture) continue;
+        if (src !== dst) {
+          if (dst.width !== src.width) dst.width = src.width;
+          if (dst.height !== src.height) dst.height = src.height;
+          const ctx = dst.getContext('2d');
+          if (ctx) ctx.drawImage(src, 0, 0);
+        }
+        host.needsPresent = false;
+        host.lastSize = size;
       }
-      host.needsPresent = false;
-      host.lastSize = size;
-    }
-  });
+    });
   await webglSerialChain;
 }

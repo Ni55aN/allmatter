@@ -7,13 +7,12 @@ import {
   readStoredWorkspace,
   writeStoredWorkspace
 } from '../project-workspace-storage';
-import { resetMaterialMapsState } from '../gpu/material-maps-state';
-import { clearReadbackRegistry } from '../gpu/readback-registry';
-import { invalidateNodePreviewReadbacks } from '../gpu/node-preview-readback-batcher';
+import { pipelineSession } from '../gpu/pipeline-session';
 import { ModulesApi, useModules } from './Modules';
 import { createEditor } from '../editor';
 import type { GpuBackendKind, GpuTexture } from '../gpu/types';
-import type { MaterialUiUpdate } from '../gpu/material-viewport';
+import type { MaterialMaps } from '../gpu/material-maps-state';
+import type { MaterialViewportUpdate } from '../gpu/material-viewport';
 
 const Container = styled.div`
   width: 100%;
@@ -44,7 +43,7 @@ export function useEditor({
 }: {
   gpuBackend: GpuBackendKind
   changePreview: (canvas: HTMLCanvasElement, texture?: GpuTexture | null) => void
-  changeMaterial: (update: MaterialUiUpdate) => void
+  changeMaterial: (update: MaterialViewportUpdate) => void
   log: EditorLog
 }) {
   const logRef = useRef(log)
@@ -68,10 +67,8 @@ export function useEditor({
   const { api: modules, view: modulesView } = useModules({
     onWorkspaceChange: () => persistWorkspace(),
     onImportStart: () => {
-      changeMaterialRef.current({} as import('../gpu/material-maps-state').MaterialMaps)
-      resetMaterialMapsState()
-      clearReadbackRegistry()
-      invalidateNodePreviewReadbacks()
+      changeMaterialRef.current({ mode: 'canvas', maps: {} as MaterialMaps })
+      pipelineSession.resetForProjectImport()
     },
     async opened() {
       const editor = editorRef.current
@@ -90,7 +87,7 @@ export function useEditor({
     changeMaterial,
     texture => {
       if (changePreviewRef.current) {
-        changePreviewRef.current(texture.canvas, texture.texture as GpuTexture | null | undefined)
+        changePreviewRef.current(texture.canvas, texture.texture)
       }
     },
     (text, type) => logRef.current(text, type),

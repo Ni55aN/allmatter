@@ -15,6 +15,7 @@ type RunPass = (invalidation: PipelineInvalidation) => Promise<void>;
  */
 export class TexturePipelineScheduler {
   private holdDepth = 0;
+  private disposed = false;
   private pendingCold = false;
   private readonly pendingDirtyNodes = new Set<string>();
   private queued = false;
@@ -58,12 +59,14 @@ export class TexturePipelineScheduler {
 
   /** Debounced; pass node id for warm invalidation, omit for cold. */
   schedule(dirtyNodeId?: string) {
+    if (this.disposed) return;
     this.markPending(dirtyNodeId);
     this.debouncedFlush();
   }
 
   /** Run as soon as the current graph snapshot is authoritative (post-layout). */
   commit(dirtyNodeId?: string): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     this.debouncedFlush.cancel();
     this.markPending(dirtyNodeId);
     this.enqueue();
@@ -71,7 +74,7 @@ export class TexturePipelineScheduler {
   }
 
   onTopologyChanged() {
-    if (this.holdDepth > 0) return;
+    if (this.disposed || this.holdDepth > 0) return;
     this.schedule();
   }
 
@@ -85,6 +88,14 @@ export class TexturePipelineScheduler {
     }
   }
 
+  /** Cancel any pending debounced flush and prevent future runs after unmount. */
+  dispose() {
+    this.disposed = true;
+    this.debouncedFlush.cancel();
+    this.pendingCold = false;
+    this.pendingDirtyNodes.clear();
+  }
+
   /** @internal tests */
   drain(): Promise<void> {
     return this.tail;
@@ -95,26 +106,28 @@ export class TexturePipelineScheduler {
   }
 
   private enqueue() {
-    if (this.queued) return;
+    if (this.disposed || this.queued) return;
     this.queued = true;
     this.tail = this.tail
       .then(async () => {
         try {
           let invalidation = this.takeNext();
-          while (invalidation !== undefined) {
+          while (!this.disposed && invalidation !== undefined) {
             await this.runPass(invalidation);
             invalidation = this.takeNext();
           }
         } finally {
           this.queued = false;
-          if (this.hasPending()) {
+          if (!this.disposed && this.hasPending()) {
             this.enqueue();
           }
         }
       })
       .catch((err) => {
         this.queued = false;
-        this.log(err instanceof Error ? err.message : String(err), 'error');
+        if (!this.disposed) {
+          this.log(err instanceof Error ? err.message : String(err), 'error');
+        }
       });
   }
 }

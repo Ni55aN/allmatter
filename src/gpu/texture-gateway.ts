@@ -1,6 +1,5 @@
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore — local file: dependency points at texturity source
-import * as Texturity from 'texturity.js';
+import { Canvas as TexturityCanvas, runtime, textures, readback, present } from 'texturity.js';
+import { webgpu } from 'texturity.js/webgpu';
 import type { TexturePort } from './texture-port';
 import type {
   EmptyTexturePreset,
@@ -13,7 +12,13 @@ import type {
 
 export type { GpuTexture, GpuBackendKind, TextureReadback, EmptyTexturePreset, TextureCanvas } from './types';
 export { resolveTextureReadback } from './types';
-export type { TexturePort } from './texture-port';
+export type {
+  TexturePort,
+  TextureRuntimePort,
+  TextureReadbackPort,
+  TexturePresentPort,
+  WebGpuInteropPort
+} from './texture-port';
 
 function normalizeBackendKind(api: string): GpuBackendKind {
   if (api === 'webgpu') return 'webgpu';
@@ -22,107 +27,78 @@ function normalizeBackendKind(api: string): GpuBackendKind {
 }
 
 export function createTexturityTextureGateway(): TexturePort {
-  const Canvas = Texturity.Canvas as TextureCanvasConstructor;
+  const Canvas = TexturityCanvas as TextureCanvasConstructor;
 
   return {
     async init(kind) {
-      await Texturity.init(kind);
-      return normalizeBackendKind(Texturity.getBackendKind());
+      await runtime.init(kind);
+      return normalizeBackendKind(runtime.getBackendKind());
     },
     getBackendKind() {
-      return normalizeBackendKind(Texturity.getBackendKind());
+      return normalizeBackendKind(runtime.getBackendKind());
     },
     clearCache() {
-      Texturity.clearCache();
+      runtime.clearCache();
     },
     disposeTextures() {
-      Texturity.disposeTextures();
+      textures.disposeAll();
     },
     disposeTexture(texture: GpuTexture) {
-      Texturity.disposeTexture(texture);
+      textures.dispose(texture);
     },
     hasActiveResources() {
-      const fn = (Texturity as { hasActiveResources?: () => boolean }).hasActiveResources;
-      return typeof fn === 'function' ? fn() : false;
+      return textures.hasActive();
     },
     beginGpuBatch() {
-      const fn = (Texturity as { beginGpuBatch?: () => void }).beginGpuBatch;
-      if (typeof fn === 'function') fn();
+      runtime.beginBatch();
     },
     flushGpuBatch() {
-      const fn = (Texturity as { flushGpuBatch?: () => void }).flushGpuBatch;
-      if (typeof fn === 'function') fn();
+      runtime.flushBatch();
     },
     endGpuBatch() {
-      const fn = (Texturity as { endGpuBatch?: () => void }).endGpuBatch;
-      if (typeof fn === 'function') fn();
+      runtime.endBatch();
     },
     flushPendingGpuDestroys() {
-      const fn = (Texturity as { flushPendingGpuDestroys?: () => void }).flushPendingGpuDestroys;
-      if (typeof fn === 'function') fn();
+      webgpu.flushPendingDestroys();
     },
     unconfigureDisplayCanvas(canvas: HTMLCanvasElement) {
-      const fn = (Texturity as { unconfigureDisplayCanvas?: (c: HTMLCanvasElement) => void })
-        .unconfigureDisplayCanvas;
-      if (typeof fn === 'function') fn(canvas);
+      webgpu.unconfigureCanvas(canvas);
     },
     onDeviceLost(listener) {
-      const fn = (Texturity as {
-        onDeviceLost?: (cb: (info: { reason?: string; message?: string }) => void) => () => void;
-      }).onDeviceLost;
-      return typeof fn === 'function' ? fn(listener) : () => undefined;
+      return webgpu.onDeviceLost(listener);
     },
     isTexture(value): value is GpuTexture {
-      return Texturity.isTexture(value);
+      return textures.isTexture(value);
     },
     createEmptyTexture(preset: EmptyTexturePreset) {
-      return Texturity.createEmptyTexture(preset);
+      return textures.createEmpty(preset);
     },
     textureToCanvas(texture, width, height, targetCanvas): TextureReadback {
-      return Texturity.textureToCanvas(texture, width, height, targetCanvas);
+      return readback.toCanvas(texture, width, height, targetCanvas);
     },
-    texturesToCanvases(textures, width, height, options?: { forceDraw?: boolean }) {
-      return Texturity.texturesToCanvases(textures, width, height, options);
+    texturesToCanvases(texturesList, width, height, options?: { forceDraw?: boolean }) {
+      return readback.toCanvases(texturesList, width, height, options);
     },
-    texturesToDisplayCanvases(textures, width, height, reuseCanvases, options) {
-      return Texturity.texturesToDisplayCanvases(textures, width, height, reuseCanvases, options);
+    texturesToDisplayCanvases(texturesList, width, height, reuseCanvases, options) {
+      return present.toDisplayCanvases(texturesList, width, height, reuseCanvases, options);
     },
     presentRepeatedTexture(texture, targetCanvas, width, height, panX = 0, panY = 0, scale = 1) {
-      const fn = (Texturity as {
-        presentRepeatedTexture?: (
-          t: GpuTexture,
-          c: HTMLCanvasElement,
-          w: number,
-          h: number,
-          px?: number,
-          py?: number,
-          s?: number
-        ) => boolean;
-      }).presentRepeatedTexture;
-      return typeof fn === 'function' ? fn(texture, targetCanvas, width, height, panX, panY, scale) : false;
+      return present.repeated(texture, targetCanvas, width, height, panX, panY, scale);
     },
     waitForGpuPresentation() {
-      return Texturity.waitForGpuPresentation();
-    },
-    texturesToCanvasesReadback(textures, width, height) {
-      return Texturity.texturesToCanvases(textures, width, height);
+      return runtime.waitForPresentation();
     },
     releaseCanvas(canvas: TextureCanvas) {
-      Texturity.releaseCanvas(canvas);
+      runtime.releaseCanvas(canvas);
     },
     getWebGPUDevice() {
-      const fn = (Texturity as { getWebGPUDevice?: () => GPUDevice | null }).getWebGPUDevice;
-      return typeof fn === 'function' ? fn() : null;
+      return webgpu.getDevice();
     },
     unwrapWebGPUTexture(texture: GpuTexture) {
-      return (Texturity as { unwrapWebGPUTexture: (t: GpuTexture) => GPUTexture }).unwrapWebGPUTexture(
-        texture
-      );
+      return webgpu.unwrapTexture(texture);
     },
     readWebGPUTextureSize(texture: GpuTexture) {
-      return (Texturity as {
-        readWebGPUTextureSize: (t: GpuTexture) => { width: number; height: number };
-      }).readWebGPUTextureSize(texture);
+      return webgpu.readTextureSize(texture);
     },
     Canvas
   };

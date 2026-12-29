@@ -55,7 +55,7 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ['three', 'three/webgpu'],
-    exclude: ['texturity.js']
+    exclude: ['texturity.js', 'texturity.js/webgpu']
   },
   build: {
     rollupOptions: {

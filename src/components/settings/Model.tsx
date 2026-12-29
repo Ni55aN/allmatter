@@ -10,15 +10,15 @@ const options = [
     value: 'sphere' as const
   }
 ]
-type Values = (typeof options)[number]['value']
+export type ModelName = (typeof options)[number]['value'];
 
-export function Model(props: { onChange: (value: Values) => void }) {
+export function Model(props: { value: ModelName; onChange: (value: ModelName) => void }) {
   return (
     <Select
       style={{ width: '100%' }}
       options={options}
+      value={props.value}
       onChange={props.onChange}
-      defaultValue="cube"
     />
   )
 }

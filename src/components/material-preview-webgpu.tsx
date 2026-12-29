@@ -32,11 +32,21 @@ import { textureHandleId } from '../gpu/texture-handle-id';
 import { textureGateway } from '../gpu/texture-gateway';
 import { waitForTexturityWebGPUDevice } from '../gpu/wait-texturity-webgpu-device';
 import {
-  PREVIEW_CUBE_BEVEL_RADIUS,
-  PREVIEW_CUBE_SEGMENTS,
-  PREVIEW_CUBE_SIZE,
-  roundBoxGeometryInPlace
-} from '../gpu/rounded-cube-geometry';
+  createBuiltinPreviewGeometry,
+  MATERIAL_MAP_SLOTS,
+  PREVIEW_AMBIENT_INTENSITY,
+  PREVIEW_CAMERA_FAR,
+  PREVIEW_CAMERA_FOV,
+  PREVIEW_CAMERA_NEAR,
+  PREVIEW_CAMERA_POS,
+  PREVIEW_DISPLACEMENT_SCALE,
+  PREVIEW_LIGHT_1_POS,
+  PREVIEW_LIGHT_2_POS,
+  PREVIEW_POINT_LIGHT_INTENSITY,
+  previewEnvUrls,
+  SLOT_TO_MAP,
+  type MapMaterialKey
+} from './material-preview/shared';
 
 const Styles = styled.div`
   position: relative;
@@ -50,39 +60,10 @@ const CanvasMount = styled.div`
   height: 100%;
 `;
 
-type MapMaterialKey =
-  | 'map'
-  | 'normalMap'
-  | 'roughnessMap'
-  | 'metalnessMap'
-  | 'emissiveMap'
-  | 'displacementMap'
-  | 'alphaMap';
-
-const MATERIAL_MAP_SLOTS: MaterialMapSlot[] = [
-  'diffuse',
-  'normal',
-  'roughness',
-  'metalness',
-  'emissive',
-  'displacement',
-  'alpha'
-];
-
 function gpuViewportKey(viewport: MaterialViewportUpdate): string {
   if (viewport.mode !== 'gpu') return 'canvas';
   return MATERIAL_MAP_SLOTS.map((slot) => textureHandleId(viewport.maps[slot])).join('|');
 }
-
-const SLOT_TO_MAP: Record<MaterialMapSlot, MapMaterialKey> = {
-  diffuse: 'map',
-  normal: 'normalMap',
-  roughness: 'roughnessMap',
-  metalness: 'metalnessMap',
-  emissive: 'emissiveMap',
-  displacement: 'displacementMap',
-  alpha: 'alphaMap'
-};
 
 function firstMeshGeometry(object: { children: unknown[] }): BufferGeometry | null {
   for (const child of object.children) {
@@ -99,22 +80,51 @@ class MaterialPreviewWebGpuDriver {
   private readonly camera: PerspectiveCamera;
   private renderer!: WebGPURenderer;
   private controls!: OrbitControls;
-  private readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  private takeControlListener: ((e: Event) => void) | null = null;
+  private mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  private readonly material: MeshPhysicalMaterial;
   private disposed = false;
+  private geometryLoadSeq = 0;
+  private activeGeometryName: string | null = null;
+  private rendering = false;
+  private renderRequested = false;
   readonly ready: Promise<void>;
 
-  constructor(private readonly host: HTMLElement) {
-    this.camera = new PerspectiveCamera(50, 1, 0.0001, 10);
-    this.camera.position.set(1.2, 1.8, 3.2);
-    this.mesh = this.createMesh();
+  constructor(private readonly host: HTMLElement, initialGeometry = 'cube') {
+    this.camera = new PerspectiveCamera(
+      PREVIEW_CAMERA_FOV,
+      1,
+      PREVIEW_CAMERA_NEAR,
+      PREVIEW_CAMERA_FAR
+    );
+    this.camera.position.set(...PREVIEW_CAMERA_POS);
+    this.material = new MeshPhysicalMaterial({
+      // Match main's PBR multipliers so roughnessMap/metalnessMap drive full specular contrast.
+      roughness: 1.0,
+      metalness: 1.0,
+      color: new Color(1, 1, 1),
+      side: DoubleSide,
+      transparent: false
+    });
+    this.mesh = new Mesh<BufferGeometry, MeshPhysicalMaterial>(undefined, this.material);
+    this.scene.add(this.mesh);
+    this.createLights();
+    // Apply built-in geometry synchronously before initRenderer()'s first renderNow()
+    // so Three.js TSL never warns about missing position/normal attributes.
+    if (this.applyPreviewGeometry(initialGeometry)) {
+      this.activeGeometryName = initialGeometry.toLowerCase();
+    }
     this.ready = this.initRenderer();
     this.loadEnvMap('envMap/', '.jpg');
-    this.loadGeometry('cube');
+    if (this.activeGeometryName === null) {
+      this.loadGeometry(initialGeometry);
+    }
   }
 
   private async initRenderer(): Promise<void> {
     try {
       const device = await waitForTexturityWebGPUDevice();
+      if (this.disposed) return;
       const renderer = new WebGPURenderer({
         antialias: true,
         alpha: true,
@@ -124,6 +134,10 @@ class MaterialPreviewWebGpuDriver {
       renderer.outputColorSpace = LinearSRGBColorSpace;
       renderer.toneMapping = NoToneMapping;
       await renderer.init();
+      if (this.disposed) {
+        renderer.dispose();
+        return;
+      }
       this.renderer = renderer;
       const { domElement } = renderer;
       domElement.style.display = 'block';
@@ -131,38 +145,37 @@ class MaterialPreviewWebGpuDriver {
       domElement.style.height = '100%';
       this.host.appendChild(domElement);
       this.controls = this.createControls(domElement);
-      this.resizeWhenSized();
-      await renderer.renderAsync(this.scene, this.camera);
+      this.resizeWhenSized(undefined, undefined, 0, false);
+      if (!this.disposed) {
+        await this.renderNow();
+      }
     } catch (error) {
+      if (this.disposed) return;
       const err = error instanceof Error ? error : new Error(String(error));
       console.error('[MaterialPreview] WebGPU init failed', err);
       throw err;
     }
   }
 
-  private createMesh() {
-    const mesh = new Mesh<BufferGeometry, MeshPhysicalMaterial>();
-    mesh.material = new MeshPhysicalMaterial({
-      // Match main's PBR multipliers so roughnessMap/metalnessMap drive full specular contrast.
-      roughness: 1.0,
-      metalness: 1.0,
-      color: new Color(1, 1, 1),
-      side: DoubleSide,
-      transparent: false
-    });
-    this.scene.add(mesh);
-    this.createLights();
-    return mesh;
+  private replaceMeshGeometry(next: BufferGeometry): void {
+    const previousMesh = this.mesh;
+    const previousGeometry = previousMesh.geometry;
+    // Three.js r170 WebGPURenderer caches RenderObjects per Mesh; swapping the Mesh guarantees
+    // the new geometry's vertex buffers and bind group are rebuilt cleanly.
+    const nextMesh = new Mesh<BufferGeometry, MeshPhysicalMaterial>(next, this.material);
+    this.scene.remove(previousMesh);
+    this.scene.add(nextMesh);
+    this.mesh = nextMesh;
+    previousGeometry?.dispose();
   }
 
   private createLights() {
-    // Match Three.js r152 legacy lighting from main (no distance decay, PI irradiance factor).
-    this.scene.add(new AmbientLight(0xffffff, 0.2 * Math.PI));
-    const light = new PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
-    light.position.set(2, 1, 2);
+    this.scene.add(new AmbientLight(0xffffff, PREVIEW_AMBIENT_INTENSITY));
+    const light = new PointLight(0xffffff, PREVIEW_POINT_LIGHT_INTENSITY, 0, 0);
+    light.position.set(...PREVIEW_LIGHT_1_POS);
     this.scene.add(light);
-    const light2 = new PointLight(0xffffff, 0.4 * Math.PI, 0, 0);
-    light2.position.set(-2, 2, -2.5);
+    const light2 = new PointLight(0xffffff, PREVIEW_POINT_LIGHT_INTENSITY, 0, 0);
+    light2.position.set(...PREVIEW_LIGHT_2_POS);
     this.scene.add(light2);
   }
 
@@ -171,91 +184,103 @@ class MaterialPreviewWebGpuDriver {
       e.stopPropagation();
       this.controls.update();
     };
+    this.takeControlListener = takeControl;
     this.host.addEventListener('wheel', takeControl);
     this.host.addEventListener('mousedown', takeControl);
 
     const controls = new OrbitControls(this.camera, domElement);
     controls.target.set(0, 0, 0);
-    controls.addEventListener('change', () => void this.render());
+    controls.addEventListener('change', () => {
+      void this.render().catch(() => undefined);
+    });
     controls.update();
     return controls;
   }
 
   private applyPreviewGeometry(name: string): boolean {
-    const key = name.toLowerCase();
-    const previous = this.mesh.geometry;
-    if (key === 'cube') {
-      const box = new BoxGeometry(
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SIZE,
-        PREVIEW_CUBE_SEGMENTS,
-        PREVIEW_CUBE_SEGMENTS,
-        PREVIEW_CUBE_SEGMENTS
-      );
-      roundBoxGeometryInPlace(box, PREVIEW_CUBE_SIZE, PREVIEW_CUBE_BEVEL_RADIUS);
-      this.mesh.geometry = box;
-    } else if (key === 'sphere') {
-      this.mesh.geometry = new SphereGeometry(0.95, 96, 96);
-    } else {
-      return false;
-    }
-    previous?.dispose();
+    const next = createBuiltinPreviewGeometry(name, BoxGeometry, SphereGeometry);
+    if (!next) return false;
+    this.replaceMeshGeometry(next);
     return true;
   }
 
   loadGeometry(name: string) {
-    void this.ready.then(() => {
-      if (this.applyPreviewGeometry(name)) {
-        void this.render();
-        return;
-      }
-      new OBJLoader().load(
-        `models/${name.toLowerCase()}.obj`,
-        (object) => {
-          const geometry = firstMeshGeometry(object);
-          if (!geometry) {
-            console.warn('[MaterialPreview] OBJ has no mesh geometry:', name);
-            return;
+    const normalized = name.toLowerCase();
+    if (normalized === this.activeGeometryName) return;
+    const seq = ++this.geometryLoadSeq;
+    void this.ready
+      .then(() => {
+        if (this.disposed || seq !== this.geometryLoadSeq) return;
+        if (this.applyPreviewGeometry(name)) {
+          this.activeGeometryName = normalized;
+          void this.renderNow().catch(() => undefined);
+          return;
+        }
+        new OBJLoader().load(
+          `models/${normalized}.obj`,
+          (object) => {
+            if (this.disposed || seq !== this.geometryLoadSeq) return;
+            const geometry = firstMeshGeometry(object);
+            if (!geometry) {
+              console.warn('[MaterialPreview] OBJ has no mesh geometry:', name);
+              return;
+            }
+            this.replaceMeshGeometry(geometry);
+            this.activeGeometryName = normalized;
+            void this.renderNow().catch(() => undefined);
+          },
+          undefined,
+          (err) => {
+            if (!this.disposed) console.error('[MaterialPreview] OBJ load failed:', name, err);
           }
-          const previous = this.mesh.geometry;
-          this.mesh.geometry = geometry;
-          previous?.dispose();
-          void this.render();
-        },
-        undefined,
-        (err) => console.error('[MaterialPreview] OBJ load failed:', name, err)
-      );
-    });
+        );
+      })
+      .catch(() => undefined);
   }
 
   private loadEnvMap(path: string, format: string) {
-    const urls = [
-      `${path}px${format}`,
-      `${path}nx${format}`,
-      `${path}py${format}`,
-      `${path}ny${format}`,
-      `${path}pz${format}`,
-      `${path}nz${format}`
-    ];
-    const cube = new CubeTextureLoader().load(urls, () => {
-      void this.render();
+    const cube = new CubeTextureLoader().load(previewEnvUrls(path, format), () => {
+      if (this.disposed) return;
+      void this.render().catch(() => undefined);
     });
     cube.colorSpace = LinearSRGBColorSpace;
     this.scene.environment = cube;
   }
 
-  async update(viewport: MaterialViewportUpdate) {
-    await this.ready;
-    if (this.disposed) return;
+  private clearMaterialMaps() {
+    const material = this.mesh.material;
+    let changed = false;
+    for (const mapName of Object.values(SLOT_TO_MAP)) {
+      if (material[mapName] !== null) {
+        material[mapName] = null;
+        changed = true;
+      }
+    }
+    this.slotSignatures.clear();
+    if (material.displacementScale !== 0 || material.displacementBias !== 0) {
+      material.displacementScale = 0;
+      material.displacementBias = 0;
+      changed = true;
+    }
+    if (changed) {
+      material.needsUpdate = true;
+    }
+  }
+
+  async update(viewport: MaterialViewportUpdate | null) {
     try {
-      if (viewport.mode === 'gpu') {
-        await this.applyGpuMaps(viewport.maps);
+      await this.ready;
+      if (this.disposed) return;
+      if (!viewport || viewport.mode !== 'gpu') {
+        this.clearMaterialMaps();
+        await this.renderNow();
         return;
       }
-      await this.render();
+      await this.applyGpuMaps(viewport.maps);
     } catch (error) {
-      console.error('[MaterialPreview] WebGPU viewport update failed', error);
+      if (!this.disposed) {
+        console.error('[MaterialPreview] WebGPU viewport update failed', error);
+      }
     }
   }
 
@@ -263,10 +288,11 @@ class MaterialPreviewWebGpuDriver {
   private readonly slotSignatures = new Map<MapMaterialKey, string>();
 
   private async applyGpuMaps(maps: MaterialGpuMaps) {
-    await this.ready;
+    if (this.disposed) return;
     textureGateway.flushGpuBatch?.();
     if (!textureGateway.isTexture(maps.diffuse)) {
-      await this.render();
+      this.clearMaterialMaps();
+      await this.renderNow();
       return;
     }
     const material = this.mesh.material;
@@ -275,8 +301,27 @@ class MaterialPreviewWebGpuDriver {
     let materialChanged = false;
 
     for (const [slot, mapName] of entries) {
+      if (mapName === 'alphaMap' && !material.transparent) {
+        if (material.alphaMap !== null) {
+          material.alphaMap = null;
+          materialChanged = true;
+        }
+        this.slotSignatures.delete('alphaMap');
+        continue;
+      }
       const handle = maps[slot];
-      if (!textureGateway.isTexture(handle)) continue;
+      if (!textureGateway.isTexture(handle)) {
+        if (material[mapName] !== null) {
+          material[mapName] = null;
+          materialChanged = true;
+        }
+        this.slotSignatures.delete(mapName);
+        if (mapName === 'displacementMap') {
+          material.displacementScale = 0;
+          material.displacementBias = 0;
+        }
+        continue;
+      }
       const size = textureGateway.readWebGPUTextureSize?.(handle);
       if (!size || size.width <= 1 || size.height <= 1) {
         if (material[mapName] !== null) {
@@ -303,7 +348,7 @@ class MaterialPreviewWebGpuDriver {
         materialChanged = true;
       }
       if (mapName === 'displacementMap') {
-        material.displacementScale = 0.07;
+        material.displacementScale = PREVIEW_DISPLACEMENT_SCALE;
         material.displacementBias = 0;
       }
       const srcGpu = textureGateway.unwrapWebGPUTexture?.(handle);
@@ -317,24 +362,48 @@ class MaterialPreviewWebGpuDriver {
     if (materialChanged) {
       material.needsUpdate = true;
     }
-    await this.render();
+    await this.renderNow();
+  }
+
+  private async renderNow(): Promise<void> {
+    if (this.disposed || !this.renderer) return;
+    if (this.rendering) {
+      this.renderRequested = true;
+      return;
+    }
+    this.rendering = true;
+    try {
+      do {
+        this.renderRequested = false;
+        if (this.disposed) break;
+        await this.renderer.renderAsync(this.scene, this.camera);
+      } while (this.renderRequested && !this.disposed);
+    } finally {
+      this.rendering = false;
+    }
   }
 
   async render() {
-    await this.ready;
-    if (this.disposed) return;
-    await this.renderer.renderAsync(this.scene, this.camera);
+    try {
+      await this.ready;
+    } catch {
+      return;
+    }
+    await this.renderNow();
   }
 
   resize(w?: number, h?: number) {
-    void this.ready.then(() => this.resizeWhenSized(w, h));
+    void this.ready
+      .then(() => this.resizeWhenSized(w, h))
+      .catch(() => undefined);
   }
 
-  private resizeWhenSized(w?: number, h?: number, attempt = 0) {
+  private resizeWhenSized(w?: number, h?: number, attempt = 0, shouldRender = true) {
+    if (this.disposed || !this.renderer) return;
     w = typeof w === 'number' ? w : this.host.clientWidth;
     h = typeof h === 'number' ? h : this.host.clientHeight;
     if ((w < 1 || h < 1) && attempt < 120) {
-      requestAnimationFrame(() => this.resizeWhenSized(undefined, undefined, attempt + 1));
+      requestAnimationFrame(() => this.resizeWhenSized(undefined, undefined, attempt + 1, shouldRender));
       return;
     }
     if (w < 1 || h < 1) return;
@@ -342,25 +411,37 @@ class MaterialPreviewWebGpuDriver {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, true);
-    void this.renderer.renderAsync(this.scene, this.camera);
+    if (shouldRender) {
+      void this.renderNow().catch(() => undefined);
+    }
   }
 
   dispose() {
     this.disposed = true;
-    for (const rt of this.slotTargets.values()) {
-      rt.dispose();
+    if (this.takeControlListener) {
+      this.host.removeEventListener('wheel', this.takeControlListener);
+      this.host.removeEventListener('mousedown', this.takeControlListener);
+      this.takeControlListener = null;
     }
-    this.slotTargets.clear();
-    this.slotSignatures.clear();
-    void this.ready
-      .then(() => {
-        this.controls?.dispose();
-        this.renderer?.dispose();
-        this.renderer?.domElement.remove();
-      })
-      .catch(() => undefined);
-    this.mesh.geometry?.dispose();
-    this.mesh.material.dispose();
+    const finalize = () => {
+      for (const rt of this.slotTargets.values()) {
+        rt.dispose();
+      }
+      this.slotTargets.clear();
+      this.slotSignatures.clear();
+      const env = this.scene.environment as { dispose?: () => void } | null;
+      env?.dispose?.();
+      this.scene.environment = null;
+      const bg = this.scene.background as { dispose?: () => void } | null;
+      bg?.dispose?.();
+      this.scene.background = null;
+      this.controls?.dispose();
+      this.renderer?.dispose();
+      this.renderer?.domElement.remove();
+      this.mesh.geometry?.dispose();
+      this.mesh.material.dispose();
+    };
+    void this.ready.finally(finalize).catch(() => undefined);
   }
 }
 
@@ -369,21 +450,21 @@ export function MaterialPreviewWebGpu({
   viewport
 }: {
   geometry: string;
-  viewport: MaterialViewportUpdate;
+  viewport: MaterialViewportUpdate | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const driverRef = useRef<MaterialPreviewWebGpuDriver>();
-  const viewportRef = useRef(viewport);
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
   const [initError, setInitError] = useState<string | null>(null);
-  viewportRef.current = viewport;
+  const viewportKey = viewport ? gpuViewportKey(viewport) : 'none';
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     setInitError(null);
-    const driver = new MaterialPreviewWebGpuDriver(host);
+    const driver = new MaterialPreviewWebGpuDriver(host, geometryRef.current);
     driverRef.current = driver;
-    void driver.update(viewportRef.current);
     void driver.ready.catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
       setInitError(message);
@@ -402,7 +483,7 @@ export function MaterialPreviewWebGpu({
 
   useEffect(() => {
     void driverRef.current?.update(viewport);
-  }, [viewport, gpuViewportKey(viewport)]);
+  }, [viewport, viewportKey]);
 
   useEffect(() => {
     driverRef.current?.loadGeometry(geometry);

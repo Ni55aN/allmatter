@@ -2,22 +2,11 @@ import type { GpuTexture } from './types';
 import { clearReadbackRegistry } from './readback-registry';
 import { textureGateway } from './texture-gateway';
 
-/** Tracks per-node GPU outputs for incremental passes (A1). */
+/** Tracks per-node GPU outputs for incremental passes. */
 const nodeOutputs = new Map<string, GpuTexture>();
 
 /** Replaced handles — destroyed only after GPU queue is idle (WebGPU submit safety). */
 const pendingDisposals: GpuTexture[] = [];
-
-let processGeneration = 0;
-
-export function getProcessGeneration(): number {
-  return processGeneration;
-}
-
-export function bumpProcessGeneration(): number {
-  processGeneration += 1;
-  return processGeneration;
-}
 
 export function flushPendingTextureDisposals(): void {
   if (pendingDisposals.length === 0) return;

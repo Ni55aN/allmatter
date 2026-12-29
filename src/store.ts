@@ -1,7 +1,3 @@
-type TextureSizeListener = () => void;
-
-const textureSizeListeners = new Set<TextureSizeListener>();
-
 export const legacyStore = {
   textureSize: 512
 };
@@ -11,13 +7,8 @@ export function getAuthoringTextureSize(): number {
   return legacyStore.textureSize;
 }
 
-export function subscribeAuthoringTextureSize(listener: TextureSizeListener): () => void {
-  textureSizeListeners.add(listener);
-  return () => textureSizeListeners.delete(listener);
-}
-
 export function setAuthoringTextureSize(size: number): void {
+  if (!Number.isFinite(size) || size < 16) return;
   if (legacyStore.textureSize === size) return;
   legacyStore.textureSize = size;
-  for (const listener of textureSizeListeners) listener();
 }

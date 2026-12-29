@@ -1,11 +1,10 @@
 import { ClassicPreset } from "rete";
 import { BaseSchemes, NodeEditor, NodeId } from "rete";
-import type { TextureCanvas } from '../gpu/types';
+import type { EmptyTexturePreset, TextureCanvas } from '../gpu/types';
 import {
   GpuTexture,
   textureGateway
 } from '../gpu/texture-gateway';
-import { readTextureToCanvasElement } from '../gpu/readback-registry';
 import { commitNodeOutput } from '../gpu/texture-lifecycle';
 import { getAuthoringTextureSize } from '../store'
 import type { Schemes } from './di-container';
@@ -15,20 +14,15 @@ export default {
     isTexture(value: unknown): value is GpuTexture {
         return textureGateway.isTexture(value);
     },
-    createEmptyTexture(type: import('../gpu/types').EmptyTexturePreset) {
+    createEmptyTexture(type: EmptyTexturePreset) {
         return textureGateway.createEmptyTexture(type);
     },
     createMockCanvas() {
         const size = getAuthoringTextureSize();
         return new textureGateway.Canvas(size, size);
     },
-    createMockTexture(type: import('../gpu/types').EmptyTexturePreset) {
+    createMockTexture(type: EmptyTexturePreset) {
         return this.createEmptyTexture(type);
-    },
-    async textureToCanvasElement(texture: GpuTexture): Promise<HTMLCanvasElement> {
-        const w = getAuthoringTextureSize();
-        const h = w;
-        return readTextureToCanvasElement(texture, w, h);
     },
     async canvasToGpuTexture(canvas: TextureCanvas, ownerNodeId?: string): Promise<GpuTexture> {
         const result = canvas.toTexture();

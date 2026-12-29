@@ -17,7 +17,7 @@ import { Header } from './components/Header';
 import { useProjectPicker } from './project-picker';
 import { useProjectSaver } from './project-saver';
 import { useMapsSaver } from './maps-saver';
-import { Model } from './components/settings/Model';
+import { Model, type ModelName } from './components/settings/Model';
 import { TextureSize } from './components/settings/TextureSize';
 import { GpuBackend } from './components/settings/GpuBackend';
 import { Menu } from './components/Menu';
@@ -28,14 +28,10 @@ import {
   readStoredGpuBackend,
   writeStoredGpuBackend
 } from './gpu/gpu-backend-preference';
-import { clearReadbackRegistry } from './gpu/readback-registry';
-import { clearLifecycleTracking } from './gpu/texture-lifecycle';
-import { resetPreviewHosts } from './gpu/preview-host-registry';
-import { clearModuleExecCache } from './editor/module-runtime-cache';
-import { exportMaterialMapsAsCanvases, resetMaterialMapsState } from './gpu/material-maps-state';
-import type { MaterialUiUpdate, MaterialViewportUpdate } from './gpu/material-viewport';
-import { isCanvasMaterialViewport, isLegacyMaterialMapsUpdate } from './gpu/material-viewport';
-import { invalidateNodePreviewReadbacks } from './gpu/node-preview-readback-batcher';
+import { pipelineSession } from './gpu/pipeline-session';
+import { exportMaterialMapsAsCanvases } from './gpu/material-maps-state';
+import type { MaterialViewportUpdate } from './gpu/material-viewport';
+import { isCanvasMaterialViewport } from './gpu/material-viewport';
 import { authoringReadbackSize } from './gpu/preview-readback-size';
 import { clearStoredWorkspace } from './project-workspace-storage';
 
@@ -54,6 +50,7 @@ type EditorSessionProps = {
   log: EditorLog
   modulesRef: React.MutableRefObject<ModulesApi | null>
   onSchedulePipelineReady: (schedule: (dirtyNodeId?: string) => void) => void
+  clearPreviewsRef: React.MutableRefObject<() => void>
 }
 
 function EditorSession({
@@ -63,33 +60,33 @@ function EditorSession({
   onMaps,
   log,
   modulesRef,
-  onSchedulePipelineReady
+  onSchedulePipelineReady,
+  clearPreviewsRef
 }: EditorSessionProps) {
   const [maps, setMaps] = useState<Record<string, HTMLCanvasElement>>({})
   const [gpuViewport, setGpuViewport] = useState<MaterialViewportUpdate | null>(null)
   const [preview, setPreview] = useState(() => document.createElement('canvas'))
   const [previewGpuTexture, setPreviewGpuTexture] = useState<GpuTexture | null>(null)
 
-  const changeMaterial = useCallback((next: MaterialUiUpdate) => {
-    if (isLegacyMaterialMapsUpdate(next)) {
-      setMaps(next)
-      setGpuViewport({ mode: 'canvas', maps: next })
-      onMaps(next)
-      const diffuse = next.diffuse
-      if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
-        setPreview(diffuse)
-        setPreviewGpuTexture(null)
-      }
-      return
+  useEffect(() => {
+    clearPreviewsRef.current = () => {
+      setMaps({})
+      setGpuViewport(null)
+      setPreview(document.createElement('canvas'))
+      setPreviewGpuTexture(null)
+      onMaps({})
     }
+  }, [clearPreviewsRef, onMaps])
+
+  const changeMaterial = useCallback((next: MaterialViewportUpdate) => {
     if (isCanvasMaterialViewport(next)) {
       setMaps(next.maps)
       setGpuViewport(next)
       onMaps(next.maps)
+      setPreviewGpuTexture(null)
       const diffuse = next.maps.diffuse
       if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
         setPreview(diffuse)
-        setPreviewGpuTexture(null)
       }
       return
     }
@@ -116,14 +113,7 @@ function EditorSession({
   })
 
   useEffect(() => {
-    setMaps({})
-    setGpuViewport(null)
-    setPreviewGpuTexture(null)
-    clearLifecycleTracking();
-    resetPreviewHosts();
-    clearModuleExecCache();
-    resetMaterialMapsState();
-    clearReadbackRegistry();
+    pipelineSession.resetForBackendSwitch();
   }, [gpuBackend]);
 
   useEffect(() => {
@@ -144,7 +134,7 @@ function EditorSession({
   return (
     <Workspace
       materialPreview={
-        gpuBackend === 'webgpu' && gpuViewport ? (
+        gpuBackend === 'webgpu' ? (
           <MaterialPreviewWebGpu geometry={modelName} viewport={gpuViewport} />
         ) : (
           <MaterialPreview
@@ -163,18 +153,19 @@ function EditorSession({
 function App() {
   const [openAbout, setOpenAbout] = useState(false)
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
+  const clearPreviewsRef = useRef<() => void>(() => undefined)
   const schedulePipelineRef = useRef<(dirtyNodeId?: string) => void>(() => undefined)
   const onSchedulePipelineReady = useCallback((schedule: (dirtyNodeId?: string) => void) => {
     schedulePipelineRef.current = schedule
   }, [])
+  const [textureSize, setTextureSize] = useState(getAuthoringTextureSize)
   const onTextureSizeChange = useCallback((size: number) => {
+    setTextureSize(size)
     setAuthoringTextureSize(size)
-    resetMaterialMapsState()
-    clearReadbackRegistry()
-    invalidateNodePreviewReadbacks()
+    pipelineSession.resetForTextureSizeChange()
     schedulePipelineRef.current()
   }, [])
-  const [modelName, setModelName] = useState('cube')
+  const [modelName, setModelName] = useState<ModelName>('cube')
   const [gpuBackend, setGpuBackend] = useState<GpuBackendKind>(readStoredGpuBackend)
   const [tour] = useState(new Tour())
   const [open, file] = useProjectPicker()
@@ -225,6 +216,8 @@ function App() {
           onClick() {
             void modulesRef.current?.clear()
             clearStoredWorkspace()
+            pipelineSession.resetForProjectImport()
+            clearPreviewsRef.current()
           }
         },
         {
@@ -272,7 +265,7 @@ function App() {
         {
           label: (
             <InteractiveMenuItem label="Texture size">
-              <TextureSize min={8} max={12} onChange={onTextureSizeChange} />
+              <TextureSize min={8} max={12} value={textureSize} onChange={onTextureSizeChange} />
             </InteractiveMenuItem>
           ),
           style: { height: 'auto' },
@@ -281,7 +274,7 @@ function App() {
         {
           label: (
             <InteractiveMenuItem label="3D model">
-              <Model onChange={setModelName} />
+              <Model value={modelName} onChange={setModelName} />
             </InteractiveMenuItem>
           ),
           style: { height: 'auto' },
@@ -332,6 +325,7 @@ function App() {
           gpuBackend={gpuBackend}
           modelName={modelName}
           onSchedulePipelineReady={onSchedulePipelineReady}
+          clearPreviewsRef={clearPreviewsRef}
           file={file}
           onMaps={setMaps}
           log={log}

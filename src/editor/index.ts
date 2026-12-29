@@ -3,11 +3,12 @@ import { DataflowEngine } from 'rete-engine';
 import { AreaExtensions, AreaPlugin } from 'rete-area-plugin';
 import { AutoArrangePlugin, Presets as ArrangePresets } from 'rete-auto-arrange-plugin'
 import { ConnectionPlugin, Presets as ConnectionPresets } from 'rete-connection-plugin';
-import { ContextMenuExtra, ContextMenuPlugin, Presets as ContextMenuPresets } from 'rete-context-menu-plugin';
+import { ContextMenuExtra, ContextMenuPlugin } from 'rete-context-menu-plugin';
+import { createContextMenuItems } from './node-registry';
 import { ReactArea2D, ReactPlugin, Presets } from 'rete-react-plugin';
 import { createRoot } from "react-dom/client";
 import * as Nodes from './components';
-import { Preview } from './controls/preview';
+import { Preview, type PreviewClickPayload } from './controls/preview';
 import { PreviewUI } from './controls/PreviewUI';
 import { ColorPicker } from './controls/color-picker';
 import { ColorPickerUI } from './controls/ColorPickerUI';
@@ -16,16 +17,11 @@ import { Modules } from './modules';
 import type { Node } from './types';
 import type { DiContainer, Schemes } from './di-container';
 import type { GpuBackendKind } from '../gpu/types';
-import type { MaterialUiUpdate } from '../gpu/material-viewport';
+import type { MaterialViewportUpdate } from '../gpu/material-viewport';
 import { textureGateway } from '../gpu/texture-gateway';
-import {
-  bumpProcessGeneration,
-  disposeAllTrackedTextures,
-  flushPendingTextureDisposals,
-  hasTrackedTextures
-} from '../gpu/texture-lifecycle';
+import { flushPendingTextureDisposals } from '../gpu/texture-lifecycle';
+import { configurePipelineSessionModuleReset, pipelineSession } from '../gpu/pipeline-session';
 import { clearModuleExecCache } from './module-runtime-cache';
-import { resetMaterialMapsState } from '../gpu/material-maps-state';
 import {
   beginTexturePipelinePass,
   endTexturePipelinePass,
@@ -38,15 +34,12 @@ import {
   type PipelineInvalidation
 } from './texture-pipeline-scheduler';
 import { beginPipelinePass, endPipelinePass } from './pipeline-idle';
-import { flushNodePreviewReadbacks, requestNodePreviewFlush } from '../gpu/node-preview-readback-batcher';
-import {
-  beginGpuPresentCoalesce,
-  endGpuPresentCoalesce,
-  flushGpuPresentCoalesce
-} from '../gpu/pipeline-gpu-present';
 import { drainMaterialMapsUpdates } from '../gpu/material-maps-pending';
 import { clearReadbackRegistry } from '../gpu/readback-registry';
-import { flushDirtyVisiblePreviews, resetPreviewHosts } from '../gpu/preview-host-registry';
+import {
+  configurePreviewHostSizeGetter,
+  flushDirtyVisiblePreviews
+} from '../gpu/preview-host-registry';
 import { nodePreviewReadbackSize } from '../gpu/preview-readback-size';
 import { getAuthoringTextureSize } from '../store';
 import { getConnectionSockets } from './utils';
@@ -68,12 +61,14 @@ type AreaExtra = ReactArea2D<Schemes> | ContextMenuExtra;
 export async function createEditor(
   container: HTMLElement,
   getModuleData: () => any,
-  updateMaterial: (update: MaterialUiUpdate) => void,
-  updatePreview: (texture: { canvas: HTMLCanvasElement; texture?: unknown }) => void,
+  updateMaterial: (update: MaterialViewportUpdate) => void,
+  updatePreview: (texture: PreviewClickPayload) => void,
   log: (message: string, type: "info" | "error") => void,
   gpuBackend: GpuBackendKind = 'webgl2',
   onGraphDocumentChange?: () => void
 ) {
+  configurePreviewHostSizeGetter(getAuthoringTextureSize);
+  configurePipelineSessionModuleReset(clearModuleExecCache);
   const editor = new NodeEditor<Schemes>();
   const area = new AreaPlugin<Schemes, AreaExtra>(container);
   const connection = new ConnectionPlugin<Schemes, AreaExtra>();
@@ -104,79 +99,67 @@ export async function createEditor(
         `WebGPU device lost (${info.reason ?? 'unknown'}). Resetting pipeline for recovery.`,
         'error'
       );
-      resetPreviewHosts();
-      clearReadbackRegistry();
-      resetMaterialMapsState();
-      clearModuleExecCache();
+      pipelineSession.resetForDeviceLost();
       engine.reset();
     });
   }
-  void deviceLostUnsubscribe;
 
   async function runProcessPass(invalidation: PipelineInvalidation) {
     if (gpuBackend === 'webgpu') {
       await textureGateway.init('webgpu');
     }
     beginPipelinePass();
-    beginGpuPresentCoalesce();
     try {
-    const coldPass = invalidation === 'cold';
+      const coldPass = invalidation === 'cold';
 
-    if (texturePipelineTimingActive()) {
-      beginTexturePipelinePass(gpuBackend, { incremental: !coldPass, dirtyNodeId: coldPass ? undefined : invalidation });
-    }
-
-    if (coldPass) {
-      bumpProcessGeneration();
-      await timeTexturePipelinePhase('disposeTextures', async () => {
-        if (hasTrackedTextures()) {
-          await textureGateway.waitForGpuPresentation?.();
-        }
-        clearModuleExecCache();
-        disposeAllTrackedTextures();
-        // D11: Free old GPU textures immediately after queue fence to avoid 2× VRAM peak on 4K.
-        textureGateway.flushPendingGpuDestroys?.();
-        resetMaterialMapsState();
-      });
-      await timeTexturePipelinePhase('reset', async () => {
-        engine.reset();
-      });
-    } else {
-      await timeTexturePipelinePhase('reset', async () => {
-        engine.reset(invalidation);
-      });
-    }
-
-    const outputs = editor
-      .getNodes()
-      .filter((n) => n instanceof Nodes.OutputMaterial);
-
-    await timeTexturePipelinePhase('dataflow', async () => {
-      textureGateway.beginGpuBatch?.();
-      try {
-        for (const output of outputs) {
-          await engine.fetch(output.id);
-        }
-      } finally {
-        textureGateway.endGpuBatch?.();
-      }
-    });
-    } finally {
-      await flushGpuPresentCoalesce();
-      await drainMaterialMapsUpdates();
-      const previewSize = nodePreviewReadbackSize(getAuthoringTextureSize());
-      await flushDirtyVisiblePreviews(previewSize);
-      await flushGpuPresentCoalesce();
-      endGpuPresentCoalesce();
-      endPipelinePass();
-      requestNodePreviewFlush();
-      await flushNodePreviewReadbacks();
-      if (invalidation === 'cold') {
-        clearReadbackRegistry();
-      }
-      flushPendingTextureDisposals();
       if (texturePipelineTimingActive()) {
-        endTexturePipelinePass();
+        beginTexturePipelinePass(gpuBackend, {
+          incremental: !coldPass,
+          dirtyNodeId: coldPass ? undefined : invalidation
+        });
+      }
+
+      if (coldPass) {
+        await timeTexturePipelinePhase('disposeTextures', async () => {
+          await pipelineSession.runColdCleanup();
+        });
+        await timeTexturePipelinePhase('reset', async () => {
+          engine.reset();
+        });
+      } else {
+        await timeTexturePipelinePhase('reset', async () => {
+          engine.reset(invalidation);
+        });
+      }
+
+      const outputs = editor
+        .getNodes()
+        .filter((n) => n instanceof Nodes.OutputMaterial);
+
+      await timeTexturePipelinePhase('dataflow', async () => {
+        textureGateway.beginGpuBatch?.();
+        try {
+          for (const output of outputs) {
+            await engine.fetch(output.id);
+          }
+        } finally {
+          textureGateway.endGpuBatch?.();
+        }
+      });
+    } finally {
+      try {
+        await drainMaterialMapsUpdates();
+        const previewSize = nodePreviewReadbackSize(getAuthoringTextureSize());
+        await flushDirtyVisiblePreviews(previewSize);
+      } finally {
+        endPipelinePass();
+        if (invalidation === 'cold') {
+          clearReadbackRegistry();
+        }
+        flushPendingTextureDisposals();
+        if (texturePipelineTimingActive()) {
+          endTexturePipelinePass();
+        }
       }
     }
   }
@@ -227,45 +210,7 @@ export async function createEditor(
     modules
   }
   const contextMenu = new ContextMenuPlugin<Schemes>({
-    items: ContextMenuPresets.classic.setup([
-      ["Input", [
-        ["Number", () => new Nodes.InputNumber(di, { name: '', number: 1 })],
-        ["Texture", () => new Nodes.InputTexture(di, { name: '' })],
-        ["Curve", () => new Nodes.InputCurve(di, { name: '' })],
-        ["Color", () => new Nodes.InputColor(di, { name: '', defaultColor: 'white' })]
-      ]],
-      ["Generator", [
-        ["Brick", () => new Nodes.Brick(di)],
-        ["Circle", () => new Nodes.Circle(di, { size: 0.5 })],
-        ["Noise", () => new Nodes.Noise(di)]
-      ]],
-      ["Math", [
-        ["Number", () => new Nodes.NumberNode(di, { value: 0 })],
-        ["Add", () => new Nodes.Add()],
-        ["Subtract", () => new Nodes.Subtract()],
-        ["Distance", () => new Nodes.Distance()],
-        ["Divide", () => new Nodes.Divide()],
-        ["Multiply", () => new Nodes.Multiply()],
-        ["Pow", () => new Nodes.Pow(di, { pow: 2 })]
-      ]],
-      ["Texture", [
-        ["Blend", () => new Nodes.Blend(di)],
-        ["Blur", () => new Nodes.Blur(di, { radius: 1 })],
-        ["Invert", () => new Nodes.Invert(di)],
-        ["Lightness", () => new Nodes.Lightness(di, { scalar: 1 })],
-        ["Normal map", () => new Nodes.NormalMap(di, { scale: 1 })],
-        ["Gradient", () => new Nodes.Gradient(di)],
-        ["Transform", () => new Nodes.Transform(di, { x: 0, y: 0, repeat: 0 })],
-      ]],
-      ["Module", () => new Nodes.ModuleNode(di, { path: 'path to module..' })],
-      ["Material", () => new Nodes.OutputMaterial(di)],
-      ["Output", [
-        ["Number", () => new Nodes.OutputNumber({ name: ' ' })],
-        ["Texture", () => new Nodes.OutputTexture({ name: '' })],
-        ["Curve", () => new Nodes.OutputCurve({ name: '' })],
-        ["Color", () => new Nodes.OutputColor({ name: '' })]
-      ]]
-    ])
+    items: createContextMenuItems(di)
   });
   area.use(contextMenu);
 
@@ -333,7 +278,11 @@ export async function createEditor(
     editor,
     schedulePipeline: (id?: string) => pipeline.schedule(id),
     commitPipeline: () => pipeline.commit(),
-    destroy: () => area.destroy(),
+    destroy: () => {
+      deviceLostUnsubscribe?.();
+      pipeline.dispose();
+      area.destroy();
+    },
     layout: () => arrange.layout(),
     zoomAt
   }

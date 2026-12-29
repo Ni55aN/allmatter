@@ -7,10 +7,7 @@ import type {
   TextureReadback
 } from './types';
 
-/**
- * Host-facing port — depends on abstractions only, not WebGLContext or GPUDevice.
- */
-export interface TexturePort {
+export interface TextureRuntimePort {
   init(kind: GpuBackendKind): void | Promise<GpuBackendKind | void>;
   getBackendKind(): GpuBackendKind;
   clearCache(): void;
@@ -20,11 +17,14 @@ export interface TexturePort {
   beginGpuBatch?(): void;
   flushGpuBatch?(): void;
   endGpuBatch?(): void;
-  flushPendingGpuDestroys?(): void;
-  unconfigureDisplayCanvas?(canvas: HTMLCanvasElement): void;
-  onDeviceLost?(listener: (info: { reason?: string; message?: string }) => void): () => void;
+  waitForGpuPresentation?(): Promise<void>;
   isTexture(value: unknown): value is GpuTexture;
   createEmptyTexture(preset: EmptyTexturePreset): GpuTexture;
+  releaseCanvas?(canvas: TextureCanvas): void;
+  readonly Canvas: TextureCanvasConstructor;
+}
+
+export interface TextureReadbackPort {
   textureToCanvas(
     texture: GpuTexture,
     width: number,
@@ -34,9 +34,12 @@ export interface TexturePort {
   texturesToCanvases?(
     textures: GpuTexture[],
     width: number,
-    height: number
+    height: number,
+    options?: { forceDraw?: boolean }
   ): Promise<HTMLCanvasElement[]>;
-  /** WebGPU: GPU blit into configured canvas (no mapAsync). */
+}
+
+export interface TexturePresentPort {
   texturesToDisplayCanvases?(
     textures: GpuTexture[],
     width: number,
@@ -53,16 +56,20 @@ export interface TexturePort {
     panY?: number,
     scale?: number
   ): boolean;
-  waitForGpuPresentation?(): Promise<void>;
-  /** CPU readback path (export / fallback). */
-  texturesToCanvasesReadback?(
-    textures: GpuTexture[],
-    width: number,
-    height: number
-  ): Promise<HTMLCanvasElement[]>;
-  releaseCanvas?(canvas: TextureCanvas): void;
+}
+
+export interface WebGpuInteropPort {
+  flushPendingGpuDestroys?(): void;
+  unconfigureDisplayCanvas?(canvas: HTMLCanvasElement): void;
+  onDeviceLost?(listener: (info: { reason?: string; message?: string }) => void): () => void;
   getWebGPUDevice?(): GPUDevice | null;
   unwrapWebGPUTexture?(texture: GpuTexture): GPUTexture;
   readWebGPUTextureSize?(texture: GpuTexture): { width: number; height: number };
-  readonly Canvas: TextureCanvasConstructor;
 }
+
+/** Composed host-facing port (segregated into Runtime, Readback, Present, and WebGPU interop). */
+export interface TexturePort
+  extends TextureRuntimePort,
+    TextureReadbackPort,
+    TexturePresentPort,
+    WebGpuInteropPort {}

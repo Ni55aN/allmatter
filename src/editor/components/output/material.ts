@@ -18,6 +18,7 @@ import {
 import { getAuthoringTextureSize } from '../../../store';
 import { authoringReadbackSize } from '../../../gpu/preview-readback-size';
 import { trackMaterialViewportUpdate } from '../../../gpu/material-maps-pending';
+import type { MaterialViewportUpdate } from '../../../gpu/material-viewport';
 
 type Inputs = {
     diffuse?: GpuTexture[]
@@ -83,49 +84,28 @@ export class OutputMaterial extends ClassicPreset.Node implements DataflowNode {
             const readback = authoringReadbackSize(getAuthoringTextureSize());
             const slotRows = slots.map(({ slot, texture }) => ({ slot, texture }));
 
-            if (usesGpuMaterialViewport()) {
-                const viewportPromise = resolveMaterialViewportMaps(slotRows, readback, readback).then(
-                    (viewport) => {
-                        if (texturePipelineTimingActive()) {
-                            recordTexturePipelinePhase(
-                                'outputReadback',
-                                performance.now() - readbackStart
-                            );
-                            const uiStart = performance.now();
-                            this.di.updateMaterial(viewport);
-                            recordTexturePipelinePhase('updateMaterial', performance.now() - uiStart);
-                        } else {
-                            this.di.updateMaterial(viewport);
-                        }
-                        return viewport;
-                    }
-                );
-                trackMaterialViewportUpdate(viewportPromise);
-                viewportPromise.catch((err) =>
-                    console.error('[Output material] material viewport failed', err)
-                );
-            } else {
-                const mapsPromise = resolveMaterialMaps(slotRows, readback, readback).then((maps) => {
-                    if (texturePipelineTimingActive()) {
-                        recordTexturePipelinePhase(
-                            'outputReadback',
-                            performance.now() - readbackStart
-                        );
-                        const uiStart = performance.now();
-                        this.di.updateMaterial(maps);
-                        recordTexturePipelinePhase('updateMaterial', performance.now() - uiStart);
-                    } else {
-                        this.di.updateMaterial(maps);
-                    }
-                    return maps;
-                });
-                trackMaterialViewportUpdate(
-                    mapsPromise.then((maps) => ({ mode: 'canvas' as const, maps }))
-                );
-                mapsPromise.catch((err) =>
-                    console.error('[Output material] readback failed', err)
-                );
-            }
+            const emitViewport = (viewport: MaterialViewportUpdate) => {
+                if (texturePipelineTimingActive()) {
+                    recordTexturePipelinePhase('outputReadback', performance.now() - readbackStart);
+                    const uiStart = performance.now();
+                    this.di.updateMaterial(viewport);
+                    recordTexturePipelinePhase('updateMaterial', performance.now() - uiStart);
+                } else {
+                    this.di.updateMaterial(viewport);
+                }
+                return viewport;
+            };
+
+            const viewportPromise = usesGpuMaterialViewport()
+                ? resolveMaterialViewportMaps(slotRows, readback, readback).then(emitViewport)
+                : resolveMaterialMaps(slotRows, readback, readback).then((maps) =>
+                      emitViewport({ mode: 'canvas', maps })
+                  );
+
+            trackMaterialViewportUpdate(viewportPromise);
+            viewportPromise.catch((err) =>
+                console.error('[Output material] material viewport failed', err)
+            );
         } catch (err) {
             console.error('[Output material] setup failed', err);
         }

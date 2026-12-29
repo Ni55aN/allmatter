@@ -18,18 +18,18 @@ vi.mock('../../src/gpu/readback-registry', () => ({
 }));
 
 import {
+  clearLifecycleTracking,
   commitNodeOutput,
   disposeAllTrackedTextures,
-  flushPendingTextureDisposals,
-  getProcessGeneration,
-  bumpProcessGeneration
+  flushPendingTextureDisposals
 } from '../../src/gpu/texture-lifecycle';
-describe('texture-lifecycle (A1)', () => {
+
+describe('texture-lifecycle', () => {
   beforeEach(() => {
     mocks.disposeTexture.mockClear();
     mocks.disposeTextures.mockClear();
     mocks.clearReadbackRegistry.mockClear();
-    bumpProcessGeneration();
+    clearLifecycleTracking();
   });
 
   it('defers dispose until flush after replace', () => {
@@ -48,11 +48,5 @@ describe('texture-lifecycle (A1)', () => {
     disposeAllTrackedTextures();
     expect(mocks.disposeTextures).toHaveBeenCalledTimes(1);
     expect(mocks.clearReadbackRegistry).toHaveBeenCalledTimes(1);
-  });
-
-  it('bumps generation on demand', () => {
-    const start = getProcessGeneration();
-    bumpProcessGeneration();
-    expect(getProcessGeneration()).toBe(start + 1);
   });
 });
