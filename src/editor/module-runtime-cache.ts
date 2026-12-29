@@ -1,6 +1,9 @@
 import { ClassicPreset, NodeEditor } from 'rete';
 import { DataflowEngine } from 'rete-engine';
 import type { Schemes } from './di-container';
+import { textureHandleId } from '../gpu/texture-handle-id';
+import { textureGateway } from '../gpu/texture-gateway';
+import type { GpuTexture } from '../gpu/types';
 type CompiledModule = {
   revision: string;
   editor: NodeEditor<Schemes>;
@@ -61,11 +64,27 @@ export function setCachedModuleExec(
   execCache.set(path, { signature, value });
 }
 
+function normalizeForSignature(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (Array.isArray(value)) return value.map(normalizeForSignature);
+  if (value && typeof value === 'object') {
+    if (textureGateway.isTexture(value)) {
+      return { __texId: textureHandleId(value as GpuTexture) };
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = normalizeForSignature(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function moduleExecSignature(
   inputs: Record<string, unknown>,
   internalHash: string
 ): string {
-  return stableJson({ inputs, internalHash });
+  return stableJson({ inputs: normalizeForSignature(inputs), internalHash });
 }
 
 export function collectModuleInternalHash(nodes: Schemes['Node'][]): string {

@@ -7,7 +7,7 @@ export function TextureSize(props: { min: number, max: number, onChange: (value:
       max={props.max}
       tooltip={{ formatter: v => 2 ** (v || 0) }}
       defaultValue={props.min + 1}
-      onChange={value => props.onChange(2 ** value)}
+      onAfterChange={value => props.onChange(2 ** value)}
     />
   )
 }

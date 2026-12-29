@@ -33,5 +33,9 @@ export function getBuiltinTemplate(id: string): BuiltinTemplate | undefined {
 }
 
 export function getDefaultBuiltinTemplate(): BuiltinTemplate {
-  return BUILTIN_TEMPLATES[0]!;
+  const first = BUILTIN_TEMPLATES[0];
+  if (!first) {
+    throw new Error('No built-in templates registered');
+  }
+  return first;
 }

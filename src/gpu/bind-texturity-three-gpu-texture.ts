@@ -1,6 +1,8 @@
 import {
   LinearFilter,
   NoColorSpace,
+  RenderTarget,
+  RepeatWrapping,
   RGBAFormat,
   SRGBColorSpace,
   Texture,
@@ -136,6 +138,58 @@ export function detachTexturityThreeTexture(
   data.initialized = false;
   data.texture = undefined;
   backend.delete(threeTexture);
+}
+
+export function ensureSlotRenderTarget(
+  renderer: WebGPURenderer,
+  existing: RenderTarget | null,
+  width: number,
+  height: number,
+  colorSpace: ColorSpace
+): RenderTarget {
+  if (
+    existing &&
+    existing.width === width &&
+    existing.height === height &&
+    existing.texture.colorSpace === colorSpace
+  ) {
+    return existing;
+  }
+  existing?.dispose();
+  const rt = new RenderTarget(width, height, {
+    depthBuffer: false,
+    stencilBuffer: false,
+    generateMipmaps: false,
+    minFilter: LinearFilter,
+    magFilter: LinearFilter,
+    wrapS: RepeatWrapping,
+    wrapT: RepeatWrapping,
+    format: RGBAFormat,
+    type: UnsignedByteType
+  });
+  rt.texture.colorSpace = colorSpace;
+  rt.texture.flipY = false;
+  (
+    renderer as unknown as { _textures: { updateTexture: (texture: Texture) => void } }
+  )._textures.updateTexture(rt.texture);
+  return rt;
+}
+
+export function copySlotsToThreeRenderTargets(
+  renderer: WebGPURenderer,
+  copies: Array<{ srcGpu: GPUTexture; dstRt: RenderTarget; width: number; height: number }>
+): void {
+  if (copies.length === 0) return;
+  const backend = renderer.backend as unknown as WebGpuBackendInternals;
+  const encoder = backend.device.createCommandEncoder({
+    label: 'allmatter-material-gpu-copy'
+  });
+  for (const { srcGpu, dstRt, width, height } of copies) {
+    const dstGpu = backend.get(dstRt.texture).texture;
+    if (!dstGpu) continue;
+    encoder.copyTextureToTexture({ texture: srcGpu }, { texture: dstGpu }, [width, height, 1]);
+  }
+  backend.device.queue.submit([encoder.finish()]);
 }
 
 export function mapSlotColorSpace(mapName: string): ColorSpace {

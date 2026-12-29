@@ -91,7 +91,8 @@ export async function flushNodePreviewReadbacks(): Promise<void> {
   flushInFlight = (async () => {
     const canvases = await readTexturesToCanvasElements(textures, size, size);
     batch.forEach((row, index) => {
-      const src = canvases[index]!;
+      const src = canvases[index];
+      if (!src) return;
       for (const listener of row.listeners) {
         listener(cloneCanvas(src));
       }

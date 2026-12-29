@@ -57,6 +57,21 @@ export default defineConfig({
     include: ['three', 'three/webgpu'],
     exclude: ['texturity.js']
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/three/')) return 'vendor-three';
+          if (id.includes('/antd/') || id.includes('/@ant-design/') || id.includes('/rc-')) {
+            return 'vendor-antd';
+          }
+          if (id.includes('/rete')) return 'vendor-rete';
+          return undefined;
+        }
+      }
+    }
+  },
   test: {
     environment: 'happy-dom',
     include: ['tests/unit/**/*.test.ts'],

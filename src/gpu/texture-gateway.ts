@@ -41,6 +41,37 @@ export function createTexturityTextureGateway(): TexturePort {
     disposeTexture(texture: GpuTexture) {
       Texturity.disposeTexture(texture);
     },
+    hasActiveResources() {
+      const fn = (Texturity as { hasActiveResources?: () => boolean }).hasActiveResources;
+      return typeof fn === 'function' ? fn() : false;
+    },
+    beginGpuBatch() {
+      const fn = (Texturity as { beginGpuBatch?: () => void }).beginGpuBatch;
+      if (typeof fn === 'function') fn();
+    },
+    flushGpuBatch() {
+      const fn = (Texturity as { flushGpuBatch?: () => void }).flushGpuBatch;
+      if (typeof fn === 'function') fn();
+    },
+    endGpuBatch() {
+      const fn = (Texturity as { endGpuBatch?: () => void }).endGpuBatch;
+      if (typeof fn === 'function') fn();
+    },
+    flushPendingGpuDestroys() {
+      const fn = (Texturity as { flushPendingGpuDestroys?: () => void }).flushPendingGpuDestroys;
+      if (typeof fn === 'function') fn();
+    },
+    unconfigureDisplayCanvas(canvas: HTMLCanvasElement) {
+      const fn = (Texturity as { unconfigureDisplayCanvas?: (c: HTMLCanvasElement) => void })
+        .unconfigureDisplayCanvas;
+      if (typeof fn === 'function') fn(canvas);
+    },
+    onDeviceLost(listener) {
+      const fn = (Texturity as {
+        onDeviceLost?: (cb: (info: { reason?: string; message?: string }) => void) => () => void;
+      }).onDeviceLost;
+      return typeof fn === 'function' ? fn(listener) : () => undefined;
+    },
     isTexture(value): value is GpuTexture {
       return Texturity.isTexture(value);
     },
@@ -60,7 +91,7 @@ export function createTexturityTextureGateway(): TexturePort {
       return Texturity.waitForGpuPresentation();
     },
     texturesToCanvasesReadback(textures, width, height) {
-      return Texturity.texturesToCanvases(textures, width, height, { forceDraw: true });
+      return Texturity.texturesToCanvases(textures, width, height);
     },
     releaseCanvas(canvas: TextureCanvas) {
       Texturity.releaseCanvas(canvas);

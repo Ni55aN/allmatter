@@ -199,10 +199,30 @@ class MaterialPreviewFacade {
       | 'alphaMap'
   ) {
     if (!src || src.width < 1 || src.height < 1) return
-    const texture = new THREE.CanvasTexture(src)
     const material = this.mesh.material
-
     const previous = material[mapName]
+    const desiredFlipY =
+      mapName === 'normalMap'
+        ? false
+        : textureGateway.getBackendKind() === 'webgpu'
+          ? false
+          : this.canvasTextureFlipY;
+
+    if (previous instanceof THREE.CanvasTexture) {
+      if (previous.image === src && previous.flipY === desiredFlipY) {
+        return;
+      }
+      previous.image = src;
+      previous.flipY = desiredFlipY;
+      previous.needsUpdate = true;
+      if (mapName === 'displacementMap') {
+        material.displacementScale = 0.07;
+        material.displacementBias = 0;
+      }
+      return;
+    }
+
+    const texture = new THREE.CanvasTexture(src)
     if (previous instanceof THREE.Texture) {
       previous.dispose()
     }
@@ -213,12 +233,7 @@ class MaterialPreviewFacade {
       mapName === 'displacementMap' ||
       mapName === 'alphaMap';
     texture.colorSpace = dataMap ? NoColorSpace : THREE.LinearSRGBColorSpace;
-    texture.flipY =
-      mapName === 'normalMap'
-        ? false
-        : textureGateway.getBackendKind() === 'webgpu'
-          ? false
-          : this.canvasTextureFlipY;
+    texture.flipY = desiredFlipY;
     texture.anisotropy = 8;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
@@ -279,6 +294,21 @@ class MaterialPreviewFacade {
     }
     this.render();
   }
+
+  dispose() {
+    this.clearMaterialMaps();
+    this.controls.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    if (this.scene.environment instanceof THREE.Texture) {
+      this.scene.environment.dispose();
+    }
+    if (this.scene.background instanceof THREE.Texture) {
+      this.scene.background.dispose();
+    }
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
 }
 
 export function MaterialPreview({
@@ -307,6 +337,8 @@ export function MaterialPreview({
     window.addEventListener('resize', resize);
     return () => {
       window.removeEventListener('resize', resize)
+      preview.current?.dispose();
+      preview.current = undefined;
     }
   }, [canvasTextureFlipY])
 

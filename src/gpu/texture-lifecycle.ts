@@ -47,6 +47,14 @@ export function commitNodeOutput(nodeId: string, texture: GpuTexture): GpuTextur
   return texture;
 }
 
+export function hasTrackedTextures(): boolean {
+  return (
+    nodeOutputs.size > 0 ||
+    pendingDisposals.length > 0 ||
+    Boolean(textureGateway.hasActiveResources?.())
+  );
+}
+
 export function clearLifecycleTracking(): void {
   nodeOutputs.clear();
   pendingDisposals.length = 0;

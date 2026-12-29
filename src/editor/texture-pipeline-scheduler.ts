@@ -15,7 +15,8 @@ type RunPass = (invalidation: PipelineInvalidation) => Promise<void>;
  */
 export class TexturePipelineScheduler {
   private holdDepth = 0;
-  private pending: PipelineInvalidation | undefined;
+  private pendingCold = false;
+  private readonly pendingDirtyNodes = new Set<string>();
   private queued = false;
   private tail: Promise<void> = Promise.resolve();
   private readonly debouncedFlush: ReturnType<typeof debounce>;
@@ -28,16 +29,43 @@ export class TexturePipelineScheduler {
     this.debouncedFlush = debounce(() => this.flush(), debounceMs);
   }
 
+  private hasPending(): boolean {
+    return this.pendingCold || this.pendingDirtyNodes.size > 0;
+  }
+
+  private markPending(dirtyNodeId?: string) {
+    if (!dirtyNodeId) {
+      this.pendingCold = true;
+      this.pendingDirtyNodes.clear();
+      return;
+    }
+    if (!this.pendingCold) {
+      this.pendingDirtyNodes.add(dirtyNodeId);
+    }
+  }
+
+  private takeNext(): PipelineInvalidation | undefined {
+    if (this.pendingCold) {
+      this.pendingCold = false;
+      this.pendingDirtyNodes.clear();
+      return 'cold';
+    }
+    const next = this.pendingDirtyNodes.values().next();
+    if (next.done) return undefined;
+    this.pendingDirtyNodes.delete(next.value);
+    return next.value;
+  }
+
   /** Debounced; pass node id for warm invalidation, omit for cold. */
   schedule(dirtyNodeId?: string) {
-    this.pending = dirtyNodeId ?? 'cold';
+    this.markPending(dirtyNodeId);
     this.debouncedFlush();
   }
 
   /** Run as soon as the current graph snapshot is authoritative (post-layout). */
   commit(dirtyNodeId?: string): Promise<void> {
     this.debouncedFlush.cancel();
-    this.pending = dirtyNodeId ?? 'cold';
+    this.markPending(dirtyNodeId);
     this.enqueue();
     return this.drain();
   }
@@ -72,14 +100,14 @@ export class TexturePipelineScheduler {
     this.tail = this.tail
       .then(async () => {
         try {
-          while (this.pending !== undefined) {
-            const invalidation = this.pending;
-            this.pending = undefined;
+          let invalidation = this.takeNext();
+          while (invalidation !== undefined) {
             await this.runPass(invalidation);
+            invalidation = this.takeNext();
           }
         } finally {
           this.queued = false;
-          if (this.pending !== undefined) {
+          if (this.hasPending()) {
             this.enqueue();
           }
         }

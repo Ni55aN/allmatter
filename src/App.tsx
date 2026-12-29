@@ -9,6 +9,7 @@ import type { BuiltinTemplate } from './projects/builtin-templates';
 import { getAuthoringTextureSize, setAuthoringTextureSize } from './store';
 import { EditorLog, useEditor } from './components/NodeEditor';
 import { MaterialPreview } from './components/MaterialPreview';
+import { MaterialPreviewWebGpu } from './components/material-preview-webgpu';
 import { TextureViewer } from './components/TextureViewer';
 import { Tour } from './tour';
 import { InteractiveMenuItem } from './components/shared/InteractiveMenuItem';
@@ -21,7 +22,7 @@ import { TextureSize } from './components/settings/TextureSize';
 import { GpuBackend } from './components/settings/GpuBackend';
 import { Menu } from './components/Menu';
 import type { ModulesApi } from './components/Modules';
-import type { GpuBackendKind } from './gpu/types';
+import type { GpuBackendKind, GpuTexture } from './gpu/types';
 import {
   isWebGpuAvailable,
   readStoredGpuBackend,
@@ -29,11 +30,10 @@ import {
 } from './gpu/gpu-backend-preference';
 import { clearReadbackRegistry } from './gpu/readback-registry';
 import { exportMaterialMapsAsCanvases, resetMaterialMapsState } from './gpu/material-maps-state';
-import type { MaterialUiUpdate } from './gpu/material-viewport';
+import type { MaterialUiUpdate, MaterialViewportUpdate } from './gpu/material-viewport';
 import { isCanvasMaterialViewport, isLegacyMaterialMapsUpdate } from './gpu/material-viewport';
 import { invalidateNodePreviewReadbacks } from './gpu/node-preview-readback-batcher';
 import { authoringReadbackSize } from './gpu/preview-readback-size';
-import { textureGateway } from './gpu/texture-gateway';
 import { clearStoredWorkspace } from './project-workspace-storage';
 
 const Content = styled(Layout.Content)`
@@ -63,28 +63,37 @@ function EditorSession({
   onSchedulePipelineReady
 }: EditorSessionProps) {
   const [maps, setMaps] = useState<Record<string, HTMLCanvasElement>>({})
+  const [gpuViewport, setGpuViewport] = useState<MaterialViewportUpdate | null>(null)
   const [preview, setPreview] = useState(() => document.createElement('canvas'))
+  const [previewGpuTexture, setPreviewGpuTexture] = useState<GpuTexture | null>(null)
 
   const changeMaterial = useCallback((next: MaterialUiUpdate) => {
     if (isLegacyMaterialMapsUpdate(next)) {
       setMaps(next)
+      setGpuViewport({ mode: 'canvas', maps: next })
       onMaps(next)
       const diffuse = next.diffuse
       if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
         setPreview(diffuse)
+        setPreviewGpuTexture(null)
       }
       return
     }
     if (isCanvasMaterialViewport(next)) {
       setMaps(next.maps)
+      setGpuViewport(next)
       onMaps(next.maps)
       const diffuse = next.maps.diffuse
       if (diffuse && diffuse.width > 0 && diffuse.height > 0) {
         setPreview(diffuse)
+        setPreviewGpuTexture(null)
       }
       return
     }
-    console.warn('[App] ignored gpu material viewport update; expected canvas maps');
+    setGpuViewport(next)
+    if (next.maps.diffuse) {
+      setPreviewGpuTexture(next.maps.diffuse)
+    }
   }, [onMaps])
 
   const editor = useEditor({
@@ -98,9 +107,6 @@ function EditorSession({
     setMaps({})
     resetMaterialMapsState();
     clearReadbackRegistry();
-    void Promise.resolve(textureGateway.init(gpuBackend)).catch((err: unknown) => {
-      console.error('[EditorSession] texture backend init failed', err);
-    });
   }, [gpuBackend]);
 
   useEffect(() => {
@@ -121,13 +127,17 @@ function EditorSession({
   return (
     <Workspace
       materialPreview={
-        <MaterialPreview
-          geometry={modelName}
-          maps={maps}
-          canvasTextureFlipY={gpuBackend !== 'webgpu'}
-        />
+        gpuBackend === 'webgpu' && gpuViewport ? (
+          <MaterialPreviewWebGpu geometry={modelName} viewport={gpuViewport} />
+        ) : (
+          <MaterialPreview
+            geometry={modelName}
+            maps={maps}
+            canvasTextureFlipY={true}
+          />
+        )
       }
-      texturePreview={<TextureViewer canvas={preview} />}
+      texturePreview={<TextureViewer canvas={preview} gpuTexture={previewGpuTexture} />}
       editor={editor.view}
     />
   )

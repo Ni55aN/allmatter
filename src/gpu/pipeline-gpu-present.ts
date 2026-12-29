@@ -19,7 +19,7 @@ type CoalesceQueue = {
 let coalesceDepth = 0;
 let queue: CoalesceQueue | null = null;
 
-function useGpuPresent(): boolean {
+function shouldUseGpuPresent(): boolean {
   return (
     textureGateway.getBackendKind() === 'webgpu' &&
     typeof textureGateway.texturesToDisplayCanvases === 'function'
@@ -28,7 +28,7 @@ function useGpuPresent(): boolean {
 
 /** During texture pipeline pass — batch WebGPU present into one submit. */
 export function beginGpuPresentCoalesce(): void {
-  if (!useGpuPresent()) return;
+  if (!shouldUseGpuPresent()) return;
   coalesceDepth += 1;
 }
 
@@ -37,7 +37,7 @@ export function endGpuPresentCoalesce(): void {
 }
 
 export function isGpuPresentCoalescing(): boolean {
-  return coalesceDepth > 0 && useGpuPresent();
+  return coalesceDepth > 0 && shouldUseGpuPresent();
 }
 
 export function queueGpuPresentBatch(
@@ -71,8 +71,11 @@ export async function flushGpuPresentCoalesce(): Promise<void> {
   queue = null;
   if (!batch || batch.textures.length === 0) return;
 
+  const presentFn = textureGateway.texturesToDisplayCanvases;
+  if (!presentFn) return;
+
   try {
-    const canvases = await textureGateway.texturesToDisplayCanvases!(
+    const canvases = await presentFn(
       batch.textures,
       batch.width,
       batch.height,

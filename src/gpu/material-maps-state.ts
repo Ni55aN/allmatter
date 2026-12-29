@@ -36,9 +36,9 @@ let lastGpuSignatures: Partial<Record<MaterialMapSlot, string>> = {};
 let lastGpuMaps: Partial<Record<MaterialMapSlot, GpuTexture>> = {};
 let lastSlotInputs: SlotInput[] = [];
 
-/** 3D preview uses WebGL + CanvasTexture (readback once per pipeline). GPU bind sampling in Three WebGPU is still unreliable. */
+/** Use direct GPU→GPU RenderTarget copies on WebGPU; WebGL2 uses CanvasTexture. */
 export function usesGpuMaterialViewport(): boolean {
-  return false;
+  return textureGateway.getBackendKind() === 'webgpu';
 }
 
 function slotSignature(
@@ -107,8 +107,9 @@ function resolveGpuMaterialMaps(slots: SlotInput[]): MaterialGpuMaps {
   const out: Partial<MaterialGpuMaps> = {};
   for (const { slot, texture } of slots) {
     const sig = textureHandleId(texture);
-    if (lastGpuSignatures[slot] === sig && lastGpuMaps[slot]) {
-      out[slot] = lastGpuMaps[slot]!;
+    const cached = lastGpuMaps[slot];
+    if (lastGpuSignatures[slot] === sig && cached) {
+      out[slot] = cached;
       continue;
     }
     lastGpuSignatures[slot] = sig;
@@ -142,8 +143,9 @@ export async function resolveMaterialMaps(
   for (const { slot, texture } of slots) {
     const sig = slotSignature(texture, slot, width, height);
     const prevSig = lastSignatures[slot];
-    if (prevSig === sig && lastCanvases[slot]) {
-      out[slot] = lastCanvases[slot]!;
+    const cached = lastCanvases[slot];
+    if (prevSig === sig && cached) {
+      out[slot] = cached;
       continue;
     }
     pending.push({ slot, texture });
@@ -156,7 +158,10 @@ export async function resolveMaterialMaps(
       height
     );
     pending.forEach(({ slot, texture }, index) => {
-      const canvas = canvases[index]!;
+      const canvas = canvases[index];
+      if (!canvas) {
+        throw new Error(`Missing readback canvas for material slot "${slot}"`);
+      }
       lastSignatures[slot] = slotSignature(texture, slot, width, height);
       lastCanvases[slot] = canvas;
       out[slot] = canvas;

@@ -1,7 +1,5 @@
 import { NodeEditor } from 'rete';
 import { DataflowEngine } from 'rete-engine';
-// @ts-ignore
-import { saveAs } from 'file-saver';
 import { AreaExtensions, AreaPlugin } from 'rete-area-plugin';
 import { AutoArrangePlugin, Presets as ArrangePresets } from 'rete-auto-arrange-plugin'
 import { ConnectionPlugin, Presets as ConnectionPresets } from 'rete-connection-plugin';
@@ -23,7 +21,8 @@ import { textureGateway } from '../gpu/texture-gateway';
 import {
   bumpProcessGeneration,
   disposeAllTrackedTextures,
-  flushPendingTextureDisposals
+  flushPendingTextureDisposals,
+  hasTrackedTextures
 } from '../gpu/texture-lifecycle';
 import { clearModuleExecCache } from './module-runtime-cache';
 import { resetMaterialMapsState } from '../gpu/material-maps-state';
@@ -47,6 +46,9 @@ import {
 } from '../gpu/pipeline-gpu-present';
 import { drainMaterialMapsUpdates } from '../gpu/material-maps-pending';
 import { clearReadbackRegistry } from '../gpu/readback-registry';
+import { flushDirtyVisiblePreviews, resetPreviewHosts } from '../gpu/preview-host-registry';
+import { nodePreviewReadbackSize } from '../gpu/preview-readback-size';
+import { getAuthoringTextureSize } from '../store';
 import { getConnectionSockets } from './utils';
 
 function nodeTimingLabel(node: Node | undefined): string {
@@ -67,7 +69,7 @@ export async function createEditor(
   container: HTMLElement,
   getModuleData: () => any,
   updateMaterial: (update: MaterialUiUpdate) => void,
-  updatePreview: (texture: { canvas: HTMLCanvasElement }) => void,
+  updatePreview: (texture: { canvas: HTMLCanvasElement; texture?: unknown }) => void,
   log: (message: string, type: "info" | "error") => void,
   gpuBackend: GpuBackendKind = 'webgl2',
   onGraphDocumentChange?: () => void
@@ -93,10 +95,28 @@ export async function createEditor(
     engine.fetch = fetchWithTiming as typeof engine.fetch;
   }
 
-  textureGateway.clearCache();
   await textureGateway.init(gpuBackend);
 
+  let deviceLostUnsubscribe: (() => void) | undefined;
+  if (gpuBackend === 'webgpu' && textureGateway.onDeviceLost) {
+    deviceLostUnsubscribe = textureGateway.onDeviceLost((info) => {
+      log(
+        `WebGPU device lost (${info.reason ?? 'unknown'}). Resetting pipeline for recovery.`,
+        'error'
+      );
+      resetPreviewHosts();
+      clearReadbackRegistry();
+      resetMaterialMapsState();
+      clearModuleExecCache();
+      engine.reset();
+    });
+  }
+  void deviceLostUnsubscribe;
+
   async function runProcessPass(invalidation: PipelineInvalidation) {
+    if (gpuBackend === 'webgpu') {
+      await textureGateway.init('webgpu');
+    }
     beginPipelinePass();
     beginGpuPresentCoalesce();
     try {
@@ -109,9 +129,13 @@ export async function createEditor(
     if (coldPass) {
       bumpProcessGeneration();
       await timeTexturePipelinePhase('disposeTextures', async () => {
-        await textureGateway.waitForGpuPresentation?.();
+        if (hasTrackedTextures()) {
+          await textureGateway.waitForGpuPresentation?.();
+        }
         clearModuleExecCache();
         disposeAllTrackedTextures();
+        // D11: Free old GPU textures immediately after queue fence to avoid 2× VRAM peak on 4K.
+        textureGateway.flushPendingGpuDestroys?.();
         resetMaterialMapsState();
       });
       await timeTexturePipelinePhase('reset', async () => {
@@ -128,36 +152,32 @@ export async function createEditor(
       .filter((n) => n instanceof Nodes.OutputMaterial);
 
     await timeTexturePipelinePhase('dataflow', async () => {
-      for (const output of outputs) {
-        await engine.fetch(output.id);
+      textureGateway.beginGpuBatch?.();
+      try {
+        for (const output of outputs) {
+          await engine.fetch(output.id);
+        }
+      } finally {
+        textureGateway.endGpuBatch?.();
       }
     });
-
-    if (texturePipelineTimingActive()) {
-      endTexturePipelinePass();
-    }
-
-    for (const node of editor.getNodes()) {
-      const ctrl = node.controls?.preview;
-      if (ctrl instanceof Preview) {
-        await area.update('control', ctrl.id);
-      }
-    }
     } finally {
       await flushGpuPresentCoalesce();
       await drainMaterialMapsUpdates();
-      await textureGateway.waitForGpuPresentation?.();
+      const previewSize = nodePreviewReadbackSize(getAuthoringTextureSize());
+      await flushDirtyVisiblePreviews(previewSize);
+      await flushGpuPresentCoalesce();
       endGpuPresentCoalesce();
-      // Previews schedule readback in whenPipelineIdle() — must flush after idle, before dispose.
       endPipelinePass();
-      clearReadbackRegistry();
       requestNodePreviewFlush();
       await flushNodePreviewReadbacks();
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      });
-      await flushNodePreviewReadbacks();
+      if (invalidation === 'cold') {
+        clearReadbackRegistry();
+      }
       flushPendingTextureDisposals();
+      if (texturePipelineTimingActive()) {
+        endTexturePipelinePass();
+      }
     }
   }
 

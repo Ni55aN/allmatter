@@ -16,6 +16,13 @@ export interface TexturePort {
   clearCache(): void;
   disposeTextures(): void;
   disposeTexture(texture: GpuTexture): void;
+  hasActiveResources?(): boolean;
+  beginGpuBatch?(): void;
+  flushGpuBatch?(): void;
+  endGpuBatch?(): void;
+  flushPendingGpuDestroys?(): void;
+  unconfigureDisplayCanvas?(canvas: HTMLCanvasElement): void;
+  onDeviceLost?(listener: (info: { reason?: string; message?: string }) => void): () => void;
   isTexture(value: unknown): value is GpuTexture;
   createEmptyTexture(preset: EmptyTexturePreset): GpuTexture;
   textureToCanvas(texture: GpuTexture, width: number, height: number): TextureReadback;

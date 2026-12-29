@@ -7,7 +7,8 @@ import { authoringReadbackSize } from './preview-readback-size';
  */
 export function materialViewportReadbackSize(
   textureSize: number,
-  _backend?: GpuBackendKind
+  backend?: GpuBackendKind
 ): number {
+  void backend;
   return authoringReadbackSize(textureSize);
 }

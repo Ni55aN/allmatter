@@ -31,7 +31,11 @@ async function presentGpuTextures(
   height: number,
   reuse: Array<HTMLCanvasElement | null | undefined>
 ): Promise<HTMLCanvasElement[]> {
-  const canvases = await textureGateway.texturesToDisplayCanvases!(
+  const presentFn = textureGateway.texturesToDisplayCanvases;
+  if (!presentFn) {
+    throw new Error('WebGPU present path is unavailable on current texture gateway');
+  }
+  const canvases = await presentFn(
     textures,
     width,
     height,
@@ -42,7 +46,7 @@ async function presentGpuTextures(
   return canvases;
 }
 
-function useGpuPresentPath(): boolean {
+function shouldUseGpuPresentPath(): boolean {
   return (
     textureGateway.getBackendKind() === 'webgpu' &&
     typeof textureGateway.texturesToDisplayCanvases === 'function'
@@ -60,13 +64,16 @@ export async function readTexturesToCanvasElements(
   width: number,
   height: number
 ): Promise<HTMLCanvasElement[]> {
-  if (useGpuPresentPath()) {
+  if (shouldUseGpuPresentPath()) {
     const reuse = textures.map((texture) => presentUiCanvases.get(makeKey(texture, width, height)) ?? null);
     const canvases = isGpuPresentCoalescing()
       ? await queueGpuPresentBatch(textures, width, height, reuse)
       : await presentGpuTextures(textures, width, height, reuse);
     textures.forEach((texture, index) => {
-      presentUiCanvases.set(makeKey(texture, width, height), canvases[index]!);
+      const canvas = canvases[index];
+      if (canvas) {
+        presentUiCanvases.set(makeKey(texture, width, height), canvas);
+      }
     });
     return canvases;
   }
@@ -75,7 +82,8 @@ export async function readTexturesToCanvasElements(
   const results: HTMLCanvasElement[] = new Array(textures.length);
 
   for (let index = 0; index < textures.length; index++) {
-    const texture = textures[index]!;
+    const texture = textures[index];
+    if (!texture) continue;
     const hit = cache.get(makeKey(texture, width, height));
     if (hit) {
       results[index] = await hit.promise;
@@ -102,7 +110,8 @@ export async function readTexturesToCanvasElements(
   }
 
   pending.forEach((row, i) => {
-    const canvas = canvases[i]!;
+    const canvas = canvases[i];
+    if (!canvas) return;
     storeCache(row.texture, width, height, canvas);
     results[row.index] = canvas;
   });
@@ -121,7 +130,11 @@ export async function readTextureToCanvasElementReadback(
   if (hit) return hit.promise;
 
   const promise = textureGateway.texturesToCanvasesReadback
-    ? textureGateway.texturesToCanvasesReadback([texture], width, height).then((rows) => rows[0]!)
+    ? textureGateway.texturesToCanvasesReadback([texture], width, height).then((rows) => {
+        const first = rows[0];
+        if (!first) throw new Error('Readback returned no canvas');
+        return first;
+      })
     : resolveTextureReadback(textureGateway.textureToCanvas(texture, width, height));
   cache.set(key, { promise });
   return promise;
@@ -132,8 +145,12 @@ export function readTextureToCanvasElement(
   width: number,
   height: number
 ): Promise<HTMLCanvasElement> {
-  if (useGpuPresentPath()) {
-    return readTexturesToCanvasElements([texture], width, height).then((rows) => rows[0]!);
+  if (shouldUseGpuPresentPath()) {
+    return readTexturesToCanvasElements([texture], width, height).then((rows) => {
+      const first = rows[0];
+      if (!first) throw new Error('WebGPU present returned no canvas');
+      return first;
+    });
   }
   return readTextureToCanvasElementReadback(texture, width, height);
 }

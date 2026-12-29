@@ -1,100 +1,85 @@
-import { useEffect, useRef, useState } from 'react'
-import { Preview } from './preview'
-import { readTextureToCanvasElement } from '../../gpu/readback-registry'
-import {
-  getAuthoringTextureSize,
-  subscribeAuthoringTextureSize
-} from '../../store';
+import { useEffect, useRef } from 'react';
+import { Preview } from './preview';
 import {
   NODE_PREVIEW_DISPLAY_CSS_PX,
   nodePreviewReadbackSize
 } from '../../gpu/preview-readback-size';
+import {
+  registerPreviewHost,
+  releaseOffscreenPreviewHost,
+  scheduleOffPassPreviewPresent,
+  unregisterPreviewHost
+} from '../../gpu/preview-host-registry';
+import { readTextureToCanvasElementReadback } from '../../gpu/readback-registry';
+import { textureGateway } from '../../gpu/texture-gateway';
+import { getAuthoringTextureSize } from '../../store';
 import { whenPipelineIdle } from '../pipeline-idle';
 
 export function PreviewUI(props: { data: Preview }) {
-    const width = NODE_PREVIEW_DISPLAY_CSS_PX
-    const height = NODE_PREVIEW_DISPLAY_CSS_PX
-    const ref = useRef<HTMLDivElement>(null)
-    const visibleRef = useRef(true)
-    const displayedCanvasRef = useRef<HTMLCanvasElement | null>(null)
-    const [authoringSize, setAuthoringSize] = useState(getAuthoringTextureSize)
+  const width = NODE_PREVIEW_DISPLAY_CSS_PX;
+  const height = NODE_PREVIEW_DISPLAY_CSS_PX;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-    useEffect(() => subscribeAuthoringTextureSize(() => {
-        setAuthoringSize(getAuthoringTextureSize())
-    }), [])
+  useEffect(() => {
+    const preview = props.data;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-    useEffect(() => {
-        const preview = props.data
-        const root = ref.current
-        if (!root) return
-
-        let cancelled = false
-
-        const show = (canvas: HTMLCanvasElement) => {
-            if (cancelled || !ref.current || !visibleRef.current) return
-            const expected = nodePreviewReadbackSize(authoringSize)
-            if (canvas.width !== expected || canvas.height !== expected) {
-                console.warn(
-                    `[PreviewUI] readback ${canvas.width}×${canvas.height}, expected ${expected}×${expected} (Texture size)`
-                )
-            }
-            const display = document.createElement('canvas')
-            display.width = canvas.width
-            display.height = canvas.height
-            const ctx = display.getContext('2d')
-            if (ctx) ctx.drawImage(canvas, 0, 0)
-            display.style.width = '100%'
-            displayedCanvasRef.current = display
-            ref.current.innerHTML = ''
-            ref.current.appendChild(display)
+    const host = registerPreviewHost(preview, canvas);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const nextVisible = Boolean(entries[0]?.isIntersecting);
+        if (nextVisible) {
+          const becameVisible = host.visible !== true;
+          host.visible = true;
+          if (becameVisible && host.control.texture && host.needsPresent) {
+            void whenPipelineIdle().then(() => {
+              scheduleOffPassPreviewPresent();
+            });
+          }
+        } else {
+          releaseOffscreenPreviewHost(host);
         }
+      },
+      { root: null, threshold: 0.05 }
+    );
+    observer.observe(canvas);
 
-        const queueReadback = () => {
-            const texture = preview.texture
-            if (cancelled || !texture || !visibleRef.current) return
-            const size = nodePreviewReadbackSize(authoringSize)
-            void readTextureToCanvasElement(texture, size, size).then(show)
+    return () => {
+      observer.disconnect();
+      unregisterPreviewHost(preview.id);
+    };
+  }, [props.data]);
+
+  return (
+    <div
+      style={{ width: `${width}px`, height: `${height}px` }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        const canvas = canvasRef.current;
+        const texture = props.data.texture;
+        if (!texture) {
+          props.data.onClick({ canvas: document.createElement('canvas'), texture: null });
+          return;
         }
-
-        const observer = new IntersectionObserver(
-            (entries) => {
-                visibleRef.current = Boolean(entries[0]?.isIntersecting)
-                if (visibleRef.current) {
-                    whenPipelineIdle().then(queueReadback)
-                }
-            },
-            { root: null, threshold: 0.05 }
-        )
-        observer.observe(root)
-        void whenPipelineIdle().then(queueReadback)
-
-        return () => {
-            cancelled = true
-            displayedCanvasRef.current = null
-            observer.disconnect()
+        if (textureGateway.getBackendKind() === 'webgpu' && canvas) {
+          props.data.onClick({ canvas, texture });
+          return;
         }
-    }, [props.data.texture, props.data.revision, authoringSize])
-
-    return (
-        <div
-            ref={ref}
-            style={{ width: `${width}px`, height: `${height}px` }}
-            onPointerDown={e => {
-                e.stopPropagation()
-                if (!props.data.texture) {
-                    props.data.onClick({ canvas: document.createElement('canvas') })
-                    return
-                }
-                const shown = displayedCanvasRef.current
-                if (shown && shown.width > 0 && shown.height > 0) {
-                    props.data.onClick({ canvas: shown })
-                    return
-                }
-                const size = nodePreviewReadbackSize(getAuthoringTextureSize())
-                readTextureToCanvasElement(props.data.texture, size, size)
-                    .then((canvas) => props.data.onClick({ canvas }))
-                    .catch((err) => console.error('[PreviewUI] texture click canvas failed', err))
-            }}
-        />
-    )
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+          props.data.onClick({ canvas, texture });
+          return;
+        }
+        const size = nodePreviewReadbackSize(getAuthoringTextureSize());
+        readTextureToCanvasElementReadback(texture, size, size)
+          .then((readbackCanvas) => props.data.onClick({ canvas: readbackCanvas, texture }))
+          .catch((err) => console.error('[PreviewUI] texture click canvas failed', err));
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        style={{ width: '100%', height: '100%', display: 'block' }}
+      />
+    </div>
+  );
 }

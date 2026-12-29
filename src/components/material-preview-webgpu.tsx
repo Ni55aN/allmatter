@@ -3,7 +3,6 @@ import styled from 'styled-components';
 import {
   AmbientLight,
   BoxGeometry,
-  CanvasTexture,
   Color,
   CubeTextureLoader,
   DoubleSide,
@@ -12,12 +11,11 @@ import {
   NoToneMapping,
   PerspectiveCamera,
   PointLight,
-  RepeatWrapping,
+  RenderTarget,
   Scene,
   SphereGeometry,
   SRGBColorSpace,
-  WebGPURenderer,
-  Texture
+  WebGPURenderer
 } from 'three/webgpu';
 import type { BufferGeometry } from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -25,12 +23,14 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import type { MaterialMapSlot } from '../gpu/material-maps-state';
 import type { MaterialGpuMaps } from '../gpu/material-viewport';
 import type { MaterialViewportUpdate } from '../gpu/material-viewport';
-import { readTexturesToCanvasElementsForMaterialViewport } from '../gpu/readback-registry';
-import { mapSlotColorSpace } from '../gpu/bind-texturity-three-gpu-texture';
+import {
+  copySlotsToThreeRenderTargets,
+  ensureSlotRenderTarget,
+  mapSlotColorSpace
+} from '../gpu/bind-texturity-three-gpu-texture';
 import { textureHandleId } from '../gpu/texture-handle-id';
 import { textureGateway } from '../gpu/texture-gateway';
 import { waitForTexturityWebGPUDevice } from '../gpu/wait-texturity-webgpu-device';
-import { getAuthoringTextureSize } from '../store';
 
 const Styles = styled.div`
   position: relative;
@@ -225,25 +225,6 @@ class MaterialPreviewWebGpuDriver {
     this.scene.environment = cube;
   }
 
-  private updateMapFromCanvas(canvas: HTMLCanvasElement, mapName: MapMaterialKey) {
-    const material = this.mesh.material;
-    const previous = material[mapName];
-    if (previous instanceof Texture) {
-      previous.dispose();
-    }
-    const texture = new CanvasTexture(canvas);
-    texture.colorSpace = mapSlotColorSpace(mapName);
-    texture.flipY = mapName === 'normalMap' ? false : false;
-    texture.anisotropy = 8;
-    texture.wrapS = RepeatWrapping;
-    texture.wrapT = RepeatWrapping;
-    material[mapName] = texture;
-    if (mapName === 'displacementMap') {
-      material.displacementScale = 0.07;
-      material.displacementBias = 0;
-    }
-  }
-
   async update(viewport: MaterialViewportUpdate) {
     await this.ready;
     try {
@@ -258,31 +239,64 @@ class MaterialPreviewWebGpuDriver {
     }
   }
 
+  private readonly slotTargets = new Map<MapMaterialKey, RenderTarget>();
+  private readonly slotSignatures = new Map<MapMaterialKey, string>();
+
   private async applyGpuMaps(maps: MaterialGpuMaps) {
     await this.ready;
-    await textureGateway.waitForGpuPresentation?.();
+    textureGateway.flushGpuBatch?.();
     if (!textureGateway.isTexture(maps.diffuse)) {
       await this.render();
       return;
     }
-    const size = getAuthoringTextureSize();
-    const entries = Object.entries(SLOT_TO_MAP) as [MaterialMapSlot, MapMaterialKey][];
-    const handles = entries.map(([slot]) => maps[slot]);
-    const canvases = await readTexturesToCanvasElementsForMaterialViewport(handles, size, size);
     const material = this.mesh.material;
+    const entries = Object.entries(SLOT_TO_MAP) as [MaterialMapSlot, MapMaterialKey][];
+    const copies: Array<{ srcGpu: GPUTexture; dstRt: RenderTarget; width: number; height: number }> = [];
+    let materialChanged = false;
 
-    entries.forEach(([slot, mapName], index) => {
-      const canvas = canvases[index];
-      if (!canvas || canvas.width < 1 || canvas.height < 1) return;
-      if (!textureGateway.isTexture(maps[slot])) return;
-      this.updateMapFromCanvas(canvas, mapName);
-    });
-
-    if (!textureGateway.isTexture(maps.displacement)) {
-      material.displacementScale = 0;
-      material.displacementBias = 0;
+    for (const [slot, mapName] of entries) {
+      const handle = maps[slot];
+      if (!textureGateway.isTexture(handle)) continue;
+      const size = textureGateway.readWebGPUTextureSize?.(handle);
+      if (!size || size.width <= 1 || size.height <= 1) {
+        if (material[mapName] !== null) {
+          material[mapName] = null;
+          materialChanged = true;
+        }
+        this.slotSignatures.delete(mapName);
+        if (mapName === 'displacementMap') {
+          material.displacementScale = 0;
+          material.displacementBias = 0;
+        }
+        continue;
+      }
+      const sig = `${textureHandleId(handle)}|${size.width}x${size.height}`;
+      if (this.slotSignatures.get(mapName) === sig && material[mapName] !== null) {
+        continue;
+      }
+      const colorSpace = mapSlotColorSpace(mapName);
+      const existing = this.slotTargets.get(mapName) ?? null;
+      const rt = ensureSlotRenderTarget(this.renderer, existing, size.width, size.height, colorSpace);
+      this.slotTargets.set(mapName, rt);
+      if (material[mapName] !== rt.texture) {
+        material[mapName] = rt.texture;
+        materialChanged = true;
+      }
+      if (mapName === 'displacementMap') {
+        material.displacementScale = 0.07;
+        material.displacementBias = 0;
+      }
+      const srcGpu = textureGateway.unwrapWebGPUTexture?.(handle);
+      if (srcGpu) {
+        copies.push({ srcGpu, dstRt: rt, width: size.width, height: size.height });
+        this.slotSignatures.set(mapName, sig);
+      }
     }
-    material.needsUpdate = true;
+
+    copySlotsToThreeRenderTargets(this.renderer, copies);
+    if (materialChanged) {
+      material.needsUpdate = true;
+    }
     await this.render();
   }
 
@@ -311,6 +325,11 @@ class MaterialPreviewWebGpuDriver {
   }
 
   dispose() {
+    for (const rt of this.slotTargets.values()) {
+      rt.dispose();
+    }
+    this.slotTargets.clear();
+    this.slotSignatures.clear();
     void this.ready
       .then(() => {
         this.controls?.dispose();

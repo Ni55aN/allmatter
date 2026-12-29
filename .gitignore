@@ -15,6 +15,7 @@ test-results
 playwright-report
 tests/e2e/.runtime-env.json
 .compare
+docs
 
 # Editor directories and files
 .vscode/*
